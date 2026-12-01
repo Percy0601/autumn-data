@@ -18,6 +18,10 @@
 		<!-- 示例模块不发布到仓库 -->
 		<maven.install.skip>true</maven.install.skip>
 		<maven.deploy.skip>true</maven.deploy.skip>
+
+		<!-- GraalVM Native Image（仅 -Pnative 生效） -->
+		<native-maven-plugin.version>1.1.20</native-maven-plugin.version>
+		<native.image.name>autumn-data-using</native.image.name>
 	</properties>
 
 	<dependencies>
@@ -59,5 +63,145 @@
 			<scope>runtime</scope><!-- 开发模块专用：让 main 可直接 run 起 Web 演示；测试同样用它 -->
 		</dependency>
 	</dependencies>
+
+	<!--
+		GraalVM Native Image：只有显式加 -Pnative 才生效，常规 package / test / spring-boot:run 完全不受影响。
+
+		构建（Windows 下需已安装 Visual Studio C++ 生成工具，native-maven-plugin 会自动探测 MSVC）：
+			mvnw -Pnative package -pl autumn-data-jdbc-spring-boot-starter-using -am -DskipTests
+		产物：
+			target/autumn-data-using.exe（Windows）/ target/autumn-data-using（Linux、macOS）
+
+		运行：
+			./target/autumn-data-using.exe
+		验证动态层：POST /metadata/init → GET /metadata/schema → GET /metadata/rows
+	-->
+	<profiles>
+		<profile>
+			<id>native</id>
+			<build>
+				<plugins>
+					<!--
+						第一步：Spring AOT。把 bean 定义、反射、资源、序列化在构建期静态化，
+						产出 target/spring-aot/main/{classes,resources}，native-image 直接吃这份结果。
+					-->
+					<plugin>
+						<groupId>org.springframework.boot</groupId>
+						<artifactId>spring-boot-maven-plugin</artifactId>
+						<configuration>
+							<mainClass>xyz.wewin.autumn.data.using.UsingApplication</mainClass>
+						</configuration>
+						<executions>
+							<execution>
+								<id>process-aot</id>
+								<goals>
+									<goal>process-aot</goal>
+								</goals>
+							</execution>
+						</executions>
+					</plugin>
+
+					<!--
+						第二步：把「应用 classes + AOT 产物」合并成一份 native 专用 classpath 目录。
+						native-maven-plugin 的 <classpath> 是整体覆盖而不是追加，直接把 spring-aot 目录塞进去
+						会把 target/classes 和依赖 jar 一起顶掉（UsingApplication 就找不到了），所以这里先
+						合并到 target/native/classpath，再用 classesDirectory 指过去：
+						-cp = target/native/classpath + 全部依赖 jar，应用类、aot.factories、native-image hints 齐全。
+						绑定 package 而不是 prepare-package：process-aot 自己也绑在 prepare-package。
+					-->
+					<plugin>
+						<groupId>org.apache.maven.plugins</groupId>
+						<artifactId>maven-resources-plugin</artifactId>
+						<executions>
+							<execution>
+								<id>native-classpath-application-classes</id>
+								<phase>package</phase>
+								<goals>
+									<goal>copy-resources</goal>
+								</goals>
+								<configuration>
+									<outputDirectory>${project.build.directory}/native/classpath</outputDirectory>
+									<overwrite>true</overwrite>
+									<resources>
+										<resource>
+											<directory>${project.build.outputDirectory}</directory>
+										</resource>
+									</resources>
+								</configuration>
+							</execution>
+							<execution>
+								<id>native-classpath-aot-classes</id>
+								<phase>package</phase>
+								<goals>
+									<goal>copy-resources</goal>
+								</goals>
+								<configuration>
+									<outputDirectory>${project.build.directory}/native/classpath</outputDirectory>
+									<overwrite>true</overwrite>
+									<resources>
+										<resource>
+											<directory>${project.build.directory}/spring-aot/main/classes</directory>
+										</resource>
+									</resources>
+								</configuration>
+							</execution>
+							<execution>
+								<id>native-classpath-aot-resources</id>
+								<phase>package</phase>
+								<goals>
+									<goal>copy-resources</goal>
+								</goals>
+								<configuration>
+									<outputDirectory>${project.build.directory}/native/classpath</outputDirectory>
+									<overwrite>true</overwrite>
+									<resources>
+										<resource>
+											<directory>${project.build.directory}/spring-aot/main/resources</directory>
+										</resource>
+									</resources>
+								</configuration>
+							</execution>
+						</executions>
+					</plugin>
+
+					<!--
+						第三步：native-image。在合并好的 classpath 上直接编译可执行文件；
+						metadataRepository 打开后会按依赖版本自动取用 GraalVM Reachability Metadata
+						（H2 / HikariCP / json-path / Jackson 这些三方库的反射与资源声明都在里面）。
+					-->
+					<plugin>
+						<groupId>org.graalvm.buildtools</groupId>
+						<artifactId>native-maven-plugin</artifactId>
+						<version>${native-maven-plugin.version}</version>
+						<extensions>true</extensions>
+						<configuration>
+							<imageName>${native.image.name}</imageName>
+							<mainClass>xyz.wewin.autumn.data.using.UsingApplication</mainClass>
+							<classesDirectory>${project.build.directory}/native/classpath</classesDirectory>
+							<metadataRepository>
+								<enabled>true</enabled>
+							</metadataRepository>
+							<buildArgs>
+								<!-- 不允许回退到 JVM 模式：缺 hint 就让构建失败，别打包一个跑不起来的镜像 -->
+								<buildArg>--no-fallback</buildArg>
+								<buildArg>-H:+ReportExceptionStackTraces</buildArg>
+								<!-- AOT 模式开关：Boot 只有看到这个系统属性才会用构建期生成的应用上下文 -->
+								<buildArg>-Dspring.aot.enabled=true</buildArg>
+							</buildArgs>
+						</configuration>
+						<executions>
+							<execution>
+								<id>build-native</id>
+								<phase>package</phase>
+								<goals>
+									<goal>compile-no-fork</goal>
+								</goals>
+							</execution>
+						</executions>
+					</plugin>
+				</plugins>
+			</build>
+		</profile>
+	</profiles>
 
 </project>

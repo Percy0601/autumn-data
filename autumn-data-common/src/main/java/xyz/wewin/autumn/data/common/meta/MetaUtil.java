@@ -4,7 +4,9 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
+import java.time.temporal.TemporalAccessor;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -265,16 +267,47 @@ public class MetaUtil {
 
     /**
      * 同 {@link #toJson(MetaClass)}，可控制是否保留 null 值属性。
+     *
+     * <p>序列化前先把 java.time / java.util.Date 这类「非 JSON 基本类型」收敛成 ISO-8601 字符串：
+     * json-smart 遇到未知类型会走 ASM 字节码生成（{@code DynamicClassLoader#defineClass}），
+     * 而 GraalVM Native Image 里运行期 defineClass 不被支持，会直接抛错。转换之后整棵树只剩
+     * Map/List/String/Number/Boolean/null，JVM 与 Native 输出完全一致。</p>
      */
     public static String toJson(MetaClass metaClass, boolean includeNull) {
-        return Configuration.defaultConfiguration().jsonProvider().toJson(toMap(metaClass, includeNull));
+        return Configuration.defaultConfiguration().jsonProvider().toJson(jsonReady(toMap(metaClass, includeNull)));
     }
 
     /**
      * 将元集合序列化为 JSON 数组字符串（含 null 值属性）。
      */
     public static String toJson(MetaCollection collection) {
-        return Configuration.defaultConfiguration().jsonProvider().toJson(toMaps(collection));
+        return Configuration.defaultConfiguration().jsonProvider().toJson(jsonReady(toMaps(collection)));
+    }
+
+    /** 序列化前置：时序类型转 ISO 字符串，Map/List 递归，保证结果里不含任何自定义 Bean。 */
+    private static Object jsonReady(Object value) {
+        if (value instanceof Map<?, ?> map) {
+            Map<String, Object> converted = new LinkedHashMap<>(map.size());
+            map.forEach((key, item) -> converted.put(String.valueOf(key), jsonReady(item)));
+            return converted;
+        }
+        if (value instanceof List<?> list) {
+            List<Object> converted = new ArrayList<>(list.size());
+            for (Object item : list) {
+                converted.add(jsonReady(item));
+            }
+            return converted;
+        }
+        if (value instanceof TemporalAccessor temporal) {
+            return temporal.toString();
+        }
+        if (value instanceof Date date) {
+            return date.toInstant().toString();
+        }
+        if (value instanceof Enum<?> enumValue) {
+            return enumValue.name();
+        }
+        return value;
     }
 
     private static List<Object> toMaps(List<?> values, boolean includeNull) {
