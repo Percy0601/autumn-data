@@ -69,14 +69,21 @@ MetaMapper.of("tenant-a", "erp").findList("form_order", params);  // 绑定数�
 
 配置项：`autumn.data.meta.mapper.meta-directory`（默认 `meta-data`；支持逗号分隔多个根与 `classpath:` 前缀，空串纯内存）、`generate-files`、`table-cache-size`、`statement-cache-size`、`default-list-limit`、`logic-delete-columns`。读链遵循**约定优于配置**：不配置（值为默认 `meta-data`）时走 `/opt/meta-data > 工程内 meta-data > classpath`（只读兜底）；显式配置多根就完全按声明顺序、不再追加约定项，自定义优先且不会被 `/opt` 压过；写文件落第一个可写目录根（`/opt` 可写时同样可写）。`MetaDirectories.of()` 与 `resolve()` 等价。多数据源接管开关 `autumn.data.meta.enabled=true`，额外池 `autumn.data.meta.pools.<名称>.*` 懒建 + 空闲回收，Spring 事务只绑默认池。详见 [docs/meta-dynamic-crud.md](docs/meta-dynamic-crud.md)。
 
+## 事务与连接
+
+- `AutumnJdbc` 的每个公开方法声明一次数据访问边界：嵌套调用只在最外层归还连接，分页的两条语句、批量各分块共用同一条连接。
+- Spring 下 `SpringConnectionSource` 复用 `DataSourceUtils` 绑定的连接；事务边界由业务层 `@Transactional` / `TransactionTemplate` 提供。starter 在 Boot 的事务自动配置被排除时补一个 `JdbcTransactionManager` 兜底；已有任意 `TransactionManager` 时完全退让。
+- 静态仓储与动态 `MetaMapper` 共用容器里的同一个 `Dialect` Bean，`autumn.data.jdbc.dialect` 对两条线同时生效；接管多池模式下默认池名以 `autumn.data.meta.default-pool-name` 为准。
+- 无 Spring 时用 `Autumn.begin()/commit()/rollback()/close()`；同一个 `Autumn` 实例的多个仓储共享当前线程的连接源，显式事务不会被单次操作边界提前归还。
+
 ## 依赖策略
 
 | 模块 | 运行时依赖 | 测试依赖 |
 | --- | --- | --- |
-| `autumn-data-common` | 纯 JDK + `HikariCP`（optional，不传递） | H2、JUnit 5、Mockito |
-| `autumn-data-jdbc` | `autumn-data-common`、`HikariCP`、`slf4j-api` | H2 |
-| `autumn-data-jdbc-spring-boot-starter` | `autumn-data-jdbc`、`autumn-data-common`、`autumn-data-meta-jdbc`、`spring-boot-starter-jdbc`、`spring-boot-autoconfigure` | H2、spring-boot-test |
-| `autumn-data-meta-jdbc` | `autumn-data-common`、`autumn-data-jdbc`、`HikariCP`；无 javac / 模板引擎 / 缓存库依赖 | H2 |
+| `autumn-data-common` | 纯 JDK + `HikariCP`（optional，不传递）+ `json-path` | H2、JUnit 5、Mockito |
+| `autumn-data-jdbc` | `autumn-data-common`；只用 `java.sql` / `javax.sql`，零 Spring、零连接池实现、零 JPA 注解 | H2、JUnit 5 |
+| `autumn-data-jdbc-spring-boot-starter` | 上面三个核心模块 + `spring-boot-starter-jdbc`（含 spring-jdbc / spring-tx / Hikari）+ `spring-boot-autoconfigure` | H2、spring-boot-test |
+| `autumn-data-meta-jdbc` | `autumn-data-common`、`autumn-data-jdbc`；无 Hikari、无 javac、无模板引擎、无缓存库 | H2、JUnit 5 |
 | `autumn-data-jdbc-compiler` | `autumn-data-common`、javac（编译期） | H2 |
 
 对照实证（MyBatis / Spring Data / starter-jdbc）见 [docs/dependency-layering.md](docs/dependency-layering.md)。根 POM 的 `spring-boot-starter-parent` 仅作 BOM 与构建约定，不进发布产物依赖树。
@@ -107,9 +114,10 @@ curl http://localhost:8080/metadata/summary
 ## 技术栈
 
 - Java 25，Spring Boot 4.2.0 父 POM（仅 BOM / 构建约定）
-- HikariCP 连接池，核心模块直接声明，不经 `spring-boot-starter-jdbc`
+- HikariCP 由 starter / 使用方提供，核心 JDBC 模块只依赖 `javax.sql.DataSource`
 - MyBatis 式 XML 方言由 `autumn-data-common` 解析成同一棵 AST：静态实体编译期生成 Java，动态表运行期解释
-- MySQL / PostgreSQL / H2 方言可扩展
+- MySQL / MariaDB / TiDB / OceanBase、PostgreSQL、H2 / Default 方言：标识符引号、参数化分页、逻辑删除字面量按方言生成；真实驱动行为当前仍靠 H2 兼容模式与元数据 mock 验证
+- GraalVM Native Image：common 自带资源 / 反射配置，APT 为生成的仓储实现类写 `reflect-config.json`，Spring AOT hints 补齐 spec JSON、仓储清单与 XML `resultType` 类型
 
 ## 文档
 

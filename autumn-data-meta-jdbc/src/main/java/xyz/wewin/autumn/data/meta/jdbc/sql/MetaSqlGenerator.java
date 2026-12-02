@@ -2,6 +2,7 @@ package xyz.wewin.autumn.data.meta.jdbc.sql;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 import xyz.wewin.autumn.data.common.dialect.Dialect;
 import xyz.wewin.autumn.data.common.meta.MetaProperty;
@@ -45,7 +46,7 @@ public final class MetaSqlGenerator {
 	static final String WHERE_FRAGMENT = "__autumn_where";
 
 	/** 生成器版本：改了生成逻辑就 +1，让所有表在下次访问时重写 auto 文件。 */
-	private static final String VERSION = "4";
+	private static final String VERSION = "5";
 
 	private final Dialect dialect;
 
@@ -56,9 +57,17 @@ public final class MetaSqlGenerator {
 		this.dialect = dialect;
 	}
 
-	/** 结构指纹：表结构 + 生成器版本；auto 文件的注释头带它，用于判断要不要重写。 */
+	/** 结构指纹：表结构 + 方言 + 生成器版本；换库后引号变化会触发 auto 文件整份重写。 */
 	public String fingerprint(MetaTable table) {
-		return VERSION + "-" + table.fingerprint();
+		return VERSION + "-" + dialectKey() + "-" + table.fingerprint();
+	}
+
+	private String dialectKey() {
+		String product = this.dialect.productName();
+		if (product == null || product.isBlank()) {
+			return "ansi";
+		}
+		return product.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]", "");
 	}
 
 	/** 生成完整的 auto XML 文档（整份归框架，表结构变化整份重写）。 */
@@ -142,7 +151,8 @@ public final class MetaSqlGenerator {
 		out.append("        <where>\n");
 		MetaProperty logic = logicColumn(table);
 		if (logic != null) {
-			out.append("            AND ").append(quote(logic.getName())).append(" = 0\n");
+			out.append("            AND ").append(quote(logic.getName())).append(" = ")
+					.append(this.dialect.logicNotDeletedLiteral(logic)).append('\n');
 		}
 		for (MetaProperty column : table.columns()) {
 			if (column == logic) {
@@ -167,7 +177,8 @@ public final class MetaSqlGenerator {
 			out.append("        WHERE ").append(keyCondition(table));
 			MetaProperty logic = logicColumn(table);
 			if (logic != null) {
-				out.append(" AND ").append(quote(logic.getName())).append(" = 0");
+				out.append(" AND ").append(quote(logic.getName())).append(" = ")
+						.append(this.dialect.logicNotDeletedLiteral(logic));
 			}
 			out.append('\n');
 		}
@@ -220,9 +231,11 @@ public final class MetaSqlGenerator {
 		if (logic != null) {
 			out.append("    <update id=\"").append(DELETE).append("\">\n");
 			out.append("        UPDATE ").append(quote(table.name())).append(" SET ")
-					.append(quote(logic.getName())).append(" = 1\n");
+					.append(quote(logic.getName())).append(" = ").append(this.dialect.logicDeletedLiteral(logic))
+					.append('\n');
 			out.append("        WHERE ").append(where).append(" AND ")
-					.append(quote(logic.getName())).append(" = 0\n");
+					.append(quote(logic.getName())).append(" = ")
+					.append(this.dialect.logicNotDeletedLiteral(logic)).append('\n');
 			out.append("    </update>\n\n");
 		}
 		else {

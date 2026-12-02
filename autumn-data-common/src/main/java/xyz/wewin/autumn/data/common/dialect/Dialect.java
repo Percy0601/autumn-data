@@ -1,5 +1,10 @@
 package xyz.wewin.autumn.data.common.dialect;
 
+import java.sql.Types;
+import java.util.Locale;
+
+import xyz.wewin.autumn.data.common.meta.MetaProperty;
+
 /**
  * 数据库方言抽象（公共 JDBC 底座）。
  *
@@ -50,4 +55,26 @@ public interface Dialect {
 
 	/** 是否支持通过 {@code Statement.RETURN_GENERATED_KEYS} 取回自增主键。 */
 	boolean supportsReturnGeneratedKeys();
+
+	/** 逻辑删除列「未删除」字面量：数值列用 0，布尔列用 FALSE（PostgreSQL BOOLEAN 需要）。 */
+	default String logicNotDeletedLiteral(MetaProperty column) {
+		return isBooleanColumn(column) ? "FALSE" : "0";
+	}
+
+	/** 逻辑删除列「已删除」字面量：数值列用 1，布尔列用 TRUE。 */
+	default String logicDeletedLiteral(MetaProperty column) {
+		return isBooleanColumn(column) ? "TRUE" : "1";
+	}
+
+	private static boolean isBooleanColumn(MetaProperty column) {
+		if (column == null) {
+			return false;
+		}
+		int type = column.getJdbcType();
+		if (type == Types.BOOLEAN || type == Types.BIT) {
+			return true;
+		}
+		String sqlTypeName = column.getSqlTypeName();
+		return sqlTypeName != null && sqlTypeName.toUpperCase(Locale.ROOT).contains("BOOL");
+	}
 }

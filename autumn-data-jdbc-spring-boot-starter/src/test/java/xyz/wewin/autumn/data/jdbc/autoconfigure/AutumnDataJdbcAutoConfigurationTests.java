@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.transaction.PlatformTransactionManager;
 
 import xyz.wewin.autumn.data.common.dialect.Dialect;
 import xyz.wewin.autumn.data.common.dialect.H2Dialect;
@@ -69,6 +70,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 	void explicitDialectPropertyWins() {
 		this.contextRunner.withPropertyValues("autumn.data.jdbc.dialect=mysql")
 			.run(context -> assertThat(context.getBean(Dialect.class)).isInstanceOf(MySqlDialect.class));
+	}
+
+	@Test
+	void providesTransactionManagerFallbackWhenBootTransactionAutoConfigurationIsExcluded() {
+		this.contextRunner.run(context -> assertThat(context).hasSingleBean(PlatformTransactionManager.class));
 	}
 
 	@Test

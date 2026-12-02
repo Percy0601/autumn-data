@@ -9,23 +9,18 @@ import xyz.wewin.autumn.data.common.dialect.DialectResolver;
  * 无 Spring 引导：给定一个 {@link DataSource} 即可拿到仓储实例
  * （对标 MyBatis 的 {@code SqlSessionFactory.openSession}）。
  *
- * <p>自带 {@link JdbcConnectionSource}，不依赖任何 Spring 运行时；事务用 {@link #begin()}/{@link #commit()}
- * /{@link #rollback()} 手工控制。生成的 {@code <Repo>Impl} 只认 {@link AutumnJdbc}，因此完全可脱离 Spring 运行。</p>
+ * <p>自带按线程隔离的 {@link JdbcConnectionSource}，不依赖任何 Spring 运行时；事务用
+ * {@link #begin()}/{@link #commit()}/{@link #rollback()} 手工控制。同一个 {@link Autumn} 实例取到的
+ * 多个仓储共享当前线程的连接源，因此可以参与同一个显式事务。</p>
  */
 public final class Autumn {
 
-	private final ConnectionSource connectionSource;
-
-	private final Dialect dialect;
-
-	private final FetchPolicy fetchPolicy;
+	private final PerThreadConnectionSource connectionSource;
 
 	private final AutumnJdbc autumnJdbc;
 
 	private Autumn(DataSource dataSource, Dialect dialect, FetchPolicy fetchPolicy) {
-		this.connectionSource = new JdbcConnectionSource(dataSource);
-		this.dialect = dialect;
-		this.fetchPolicy = fetchPolicy;
+		this.connectionSource = new PerThreadConnectionSource(() -> new JdbcConnectionSource(dataSource));
 		this.autumnJdbc = new AutumnJdbc(this.connectionSource, dialect, fetchPolicy);
 	}
 
@@ -76,7 +71,13 @@ public final class Autumn {
 		this.connectionSource.rollback();
 	}
 
+	/** 关闭并移除当前线程的连接源。 */
 	public void close() throws java.sql.SQLException {
-		this.connectionSource.close();
+		try {
+			this.connectionSource.close();
+		}
+		finally {
+			this.connectionSource.remove();
+		}
 	}
 }

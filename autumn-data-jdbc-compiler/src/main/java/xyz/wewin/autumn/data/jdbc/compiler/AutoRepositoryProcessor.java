@@ -74,6 +74,10 @@ public class AutoRepositoryProcessor extends AbstractProcessor {
 	/** 仓储清单资源的路径，与 starter 的 {@code RepositoryRegistrar} 读的是同一个。 */
 	private static final String REGISTRY_PATH = "META-INF/autumn-data/repositories";
 
+	/** APT 为生成的仓储实现类写出的 GraalVM 反射配置（非 Spring 用法也能加载）。 */
+	private static final String NATIVE_HINTS_PATH =
+			"META-INF/native-image/xyz.wewin.autumn.data.compiler/reflect-config.json";
+
 	private static final String PAGEABLE_FQN = "xyz.wewin.autumn.data.jdbc.page.Pageable";
 
 	private static final String PAGE_FQN = "xyz.wewin.autumn.data.jdbc.page.Page";
@@ -433,6 +437,33 @@ public class AutoRepositoryProcessor extends AbstractProcessor {
 		try (Writer writer = file.openWriter()) {
 			writer.write(sb.toString());
 		}
+		writeNativeHints(entries, filer);
+	}
+
+	/**
+	 * 为清单里每个 {@code <Repo>Impl} 写一份 GraalVM 反射配置：{@code Autumn.repository()} 用
+	 * {@code Class.forName + getConstructor} 加载生成类，native image 必须显式登记构造器与方法。
+	 */
+	private static void writeNativeHints(Set<String> repositories, Filer filer) throws IOException {
+		StringBuilder json = new StringBuilder("[\n");
+		boolean first = true;
+		for (String fqn : repositories) {
+			if (!first) {
+				json.append(",\n");
+			}
+			first = false;
+			json.append("  {\"name\":\"").append(escapeJson(fqn + "Impl"))
+					.append("\",\"allDeclaredConstructors\":true,\"allPublicMethods\":true}");
+		}
+		json.append("\n]\n");
+		FileObject file = filer.createResource(StandardLocation.CLASS_OUTPUT, "", NATIVE_HINTS_PATH);
+		try (Writer writer = file.openWriter()) {
+			writer.write(json.toString());
+		}
+	}
+
+	private static String escapeJson(String value) {
+		return value.replace("\\", "\\\\").replace("\"", "\\\"");
 	}
 
 	/** 读回既有清单；读不到（首轮编译、目录还没这个文件）就当作空清单。 */

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mapper namespace="native-hints">
+    <resultMap id="longResult" type="java.lang.Long">
+        <result column="id" property="value"/>
+    </resultMap>
+    <select id="stringResult" resultType="java.lang.String">SELECT 'native'</select>
+</mapper>

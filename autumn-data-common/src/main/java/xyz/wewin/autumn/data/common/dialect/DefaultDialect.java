@@ -1,5 +1,7 @@
 package xyz.wewin.autumn.data.common.dialect;
 
+import java.util.Objects;
+
 /**
  * ANSI 通用方言（兜底实现）。
  *
@@ -14,7 +16,7 @@ public class DefaultDialect implements Dialect {
 
 	@Override
 	public String quoteIdentifier(String identifier) {
-		return "\"" + identifier + "\"";
+		return "\"" + Objects.requireNonNull(identifier, "identifier").replace("\"", "\"\"") + "\"";
 	}
 
 	@Override

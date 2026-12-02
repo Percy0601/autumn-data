@@ -815,27 +815,26 @@ public final class MetaMapperClient {
 	// ------------------------------------------------------------------
 
 	private <T> T withConnection(java.util.function.Supplier<T> action) {
+		this.connectionSource.beginOperation();
+		Throwable failure = null;
 		try {
-			T result = action.get();
-			closeQuietly(null);
-			return result;
+			return action.get();
 		}
-		catch (RuntimeException ex) {
-			closeQuietly(ex);
+		catch (RuntimeException | Error ex) {
+			failure = ex;
 			throw ex;
 		}
-	}
-
-	private void closeQuietly(Throwable primary) {
-		try {
-			this.connectionSource.close();
-		}
-		catch (SQLException ex) {
-			if (primary != null) {
-				primary.addSuppressed(ex);
+		finally {
+			try {
+				this.connectionSource.endOperation();
 			}
-			else {
-				LOG.log(Level.WARNING, "failed to release connection for pool '" + this.poolName + "'", ex);
+			catch (SQLException ex) {
+				if (failure != null) {
+					failure.addSuppressed(ex);
+				}
+				else {
+					LOG.log(Level.WARNING, "failed to release connection for pool '" + this.poolName + "'", ex);
+				}
 			}
 		}
 	}

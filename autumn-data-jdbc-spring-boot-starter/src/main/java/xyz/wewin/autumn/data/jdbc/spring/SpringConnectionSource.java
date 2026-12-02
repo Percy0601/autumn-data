@@ -5,29 +5,26 @@ import java.sql.SQLException;
 
 import javax.sql.DataSource;
 
-import org.springframework.beans.factory.DisposableBean;
 import org.springframework.jdbc.datasource.DataSourceUtils;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import xyz.wewin.autumn.data.jdbc.runtime.ConnectionSource;
 
 /**
- * Spring 环境下的 {@link ConnectionSource}：连接委托给 Spring 的 {@link DataSourceUtils}，
- * 因此生成代码自动加入 {@code @Transactional}，无需任何适配代码。
+ * Spring 环境下的 {@link ConnectionSource}：连接委托给 Spring 的 {@code DataSourceUtils}，
+ * 复用当前 {@code @Transactional} / 事务同步绑定的连接。
  *
- * <p>事务语义（对标 MyBatis 的 {@code SpringManagedTransaction}）：
+ * <p>事务语义（对标 MyBatis 的 {@code SpringManagedTransaction}）：</p>
  * <ul>
- *   <li>处于 Spring 事务中：取的是事务绑定的同一个连接；{@link #begin()}/{@link #commit()}/
- *       {@link #rollback()} 全部 no-op，提交/回滚由 spring-tx 负责；</li>
- *   <li>无 Spring 事务时手动 {@link #begin()}：关闭 autocommit 开启本地事务，
- *       {@link #commit()}/{@link #rollback()} 自管，行为与原生 JDBC 一致；</li>
- *   <li>自动提交（无事务）模式：每次取连接都在上一条语句用完后归还连接池
- *       （{@code DataSourceUtils.releaseConnection}），不会长期霸占一条连接。</li>
+ *   <li>事务同步激活：取的是 Spring 绑定的同一连接，{@code begin/commit/rollback} 全部 no-op，
+ *       提交/回滚与连接释放由 spring-tx 负责；</li>
+ *   <li>无 Spring 事务时手动 {@code begin()}：关闭 autocommit 开启本地事务，
+ *       {@code commit/rollback} 自管；</li>
+ *   <li>自动提交模式：由 {@link ConnectionSource#endOperation()} 在操作边界归还连接，
+ *       一次操作内的分页 / 批处理始终复用同一条连接。</li>
  * </ul>
- *
- * 实现 {@link DisposableBean}，容器关闭时把持有的连接归还给连接池。
  */
-public class SpringConnectionSource implements ConnectionSource, DisposableBean {
+public class SpringConnectionSource implements ConnectionSource {
 
 	private final DataSource dataSource;
 
@@ -41,28 +38,23 @@ public class SpringConnectionSource implements ConnectionSource, DisposableBean 
 
 	@Override
 	public Connection getConnection() throws SQLException {
-		// 处于 Spring 事务：DataSourceUtils 返回事务绑定的同一连接，每次直接取，绝不沿用缓存，
-		// 否则会复用上一条（已回滚）事务遗留的陈旧连接而脱离当前事务
-		if (TransactionSynchronizationManager.isActualTransactionActive()) {
+		// 事务同步激活时交给 Spring 绑定连接；不要缓存，也不在这里释放。
+		if (springManaged()) {
 			return DataSourceUtils.getConnection(this.dataSource);
 		}
-		// 无 Spring 事务、但已手动 begin()：复用已开启 autocommit=false 的那条连接（自己拥有）
-		if (this.manualTransaction && this.current != null) {
-			return this.current;
+		if (this.current == null) {
+			this.current = DataSourceUtils.getConnection(this.dataSource);
 		}
-		// 自动提交空闲态：上一条语句用完后归还连接池，下次取新的，避免长期占用一条连接
-		if (this.current != null) {
-			DataSourceUtils.releaseConnection(this.current, this.dataSource);
-			this.current = null;
-		}
-		this.current = DataSourceUtils.getConnection(this.dataSource);
 		return this.current;
 	}
 
 	@Override
 	public void begin() throws SQLException {
-		if (TransactionSynchronizationManager.isActualTransactionActive()) {
-			return; // Spring 管着事务
+		if (springManaged()) {
+			return;
+		}
+		if (this.manualTransaction) {
+			throw new IllegalStateException("nested explicit transaction is not supported");
 		}
 		Connection conn = getConnection();
 		conn.setAutoCommit(false);
@@ -71,36 +63,24 @@ public class SpringConnectionSource implements ConnectionSource, DisposableBean 
 
 	@Override
 	public void commit() throws SQLException {
-		if (TransactionSynchronizationManager.isActualTransactionActive()) {
-			return;
-		}
-		if (this.manualTransaction && this.current != null) {
-			this.current.commit();
-			this.current.setAutoCommit(true);
-			this.manualTransaction = false;
-		}
+		endTransaction(true);
 	}
 
 	@Override
 	public void rollback() throws SQLException {
-		if (TransactionSynchronizationManager.isActualTransactionActive()) {
-			return;
-		}
-		if (this.manualTransaction && this.current != null) {
-			this.current.rollback();
-			this.current.setAutoCommit(true);
-			this.manualTransaction = false;
-		}
+		endTransaction(false);
 	}
 
 	@Override
 	public void close() throws SQLException {
-		this.manualTransaction = false;
+		if (this.manualTransaction && this.current != null) {
+			rollback();
+			return;
+		}
 		Connection conn = this.current;
 		this.current = null;
-		if (conn != null) {
-			DataSourceUtils.releaseConnection(conn, this.dataSource);
-		}
+		this.manualTransaction = false;
+		release(conn);
 	}
 
 	@Override
@@ -108,8 +88,57 @@ public class SpringConnectionSource implements ConnectionSource, DisposableBean 
 		return this.manualTransaction || TransactionSynchronizationManager.isActualTransactionActive();
 	}
 
-	@Override
-	public void destroy() throws Exception {
-		close();
+	private boolean springManaged() {
+		return TransactionSynchronizationManager.isSynchronizationActive();
+	}
+
+	private void endTransaction(boolean commit) throws SQLException {
+		if (springManaged()) {
+			return;
+		}
+		if (!this.manualTransaction || this.current == null) {
+			return;
+		}
+		Connection conn = this.current;
+		SQLException failure = null;
+		try {
+			if (commit) {
+				conn.commit();
+			}
+			else {
+				conn.rollback();
+			}
+		}
+		catch (SQLException ex) {
+			failure = ex;
+		}
+		finally {
+			this.manualTransaction = false;
+			this.current = null;
+			try {
+				conn.setAutoCommit(true);
+			}
+			catch (SQLException ex) {
+				failure = record(failure, ex);
+			}
+			release(conn);
+		}
+		if (failure != null) {
+			throw failure;
+		}
+	}
+
+	private void release(Connection conn) {
+		if (conn != null && !DataSourceUtils.isConnectionTransactional(conn, this.dataSource)) {
+			DataSourceUtils.releaseConnection(conn, this.dataSource);
+		}
+	}
+
+	private static SQLException record(SQLException primary, SQLException extra) {
+		if (primary == null) {
+			return extra;
+		}
+		primary.addSuppressed(extra);
+		return primary;
 	}
 }

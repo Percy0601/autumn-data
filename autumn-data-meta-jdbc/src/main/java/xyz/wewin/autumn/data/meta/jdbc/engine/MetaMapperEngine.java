@@ -36,8 +36,7 @@ import xyz.wewin.autumn.data.meta.jdbc.support.MetaDirectories;
  * <p>核心模块不依赖 Spring：{@link #standalone(String)} 用 {@link MetaDataSource} 注册表 +
  * JDBC 连接源；连接源本身可以替换（{@link #forDataSource(String, DataSource, MetaMapperOptions,
  * Function)}），Spring 集成层就是靠这个入口把连接交给 {@code SpringConnectionSource}——
- * 于是连接来自 Spring 的连接池（{@code spring.datasource.*} 配出来的那个），语句也自动加入
- * {@code @Transactional}。</p>
+ * 于是连接来自 Spring 的连接池，语句也复用当前 {@code @Transactional} 绑定的连接。</p>
  */
 public final class MetaMapperEngine {
 
@@ -98,9 +97,8 @@ public final class MetaMapperEngine {
 	 * 单数据源引导：默认池直接用传入的 {@link DataSource}，不要求先注册进
 	 * {@link MetaDataSource}；其他池名仍然从注册表取。
 	 *
-	 * <p>连接源默认是 {@link JdbcConnectionSource}（自己持有连接、操作结束归还）：每次操作取一条连接、
-	 * 方法内多条语句共用它，因此单方法自提交、跨方法的 {@code @Transactional} 不生效。
-	 * 需要加入 Spring 事务时用四参重载，把连接源换成 {@code SpringConnectionSource}。</p>
+	 * <p>连接源默认是 {@link JdbcConnectionSource}（自己持有连接、操作结束归还）。需要加入 Spring
+	 * 事务时用带连接源工厂的重载，把连接源换成 {@code SpringConnectionSource}。</p>
 	 */
 	public static MetaMapperEngine forDataSource(String defaultPoolName, DataSource dataSource) {
 		return forDataSource(defaultPoolName, dataSource, MetaMapperOptions.defaults());
@@ -113,26 +111,48 @@ public final class MetaMapperEngine {
 
 	/**
 	 * 可替换连接源的引导：{@code connectionSources} 按「线程 → 连接源」实例化（每个线程一份，
-	 * 因为连接源大多持有“当前连接”字段，共享会串连接）。
-	 *
-	 * <p>Spring 集成层传 {@code SpringConnectionSource::new}：连接交给
-	 * {@code DataSourceUtils} 取，因此用的是 Spring Boot 按 {@code spring.datasource.*} 建好的
-	 * 连接池（Hikari 等），已处于事务中时取到的还是事务绑定的那条连接，生成/解释的语句自动
-	 * 加入 {@code @Transactional}。核心模块只把它当成一个工厂，不引入 Spring 依赖。</p>
+	 * 因为连接源大多持有“当前连接”字段，共享会串连接）。每个池的方言按该池的
+	 * {@link DataSource} 元数据独立识别。
 	 */
 	public static MetaMapperEngine forDataSource(String defaultPoolName, DataSource dataSource,
 			MetaMapperOptions options, Function<DataSource, ConnectionSource> connectionSources) {
+		validateForDataSource(dataSource, connectionSources);
+		MetaEntityRegistry entities = entityRegistry(options);
+		return new MetaMapperEngine(defaultPoolName, poolName -> {
+			DataSource target = targetDataSource(defaultPoolName, dataSource, poolName);
+			return createClient(poolName, target, options, entities, connectionSources);
+		}, entities, options.tableCacheSize());
+	}
+
+	/**
+	 * 与四参重载一致，但显式指定 {@link Dialect}：Spring 集成层用容器里已解析 / 已配置的方言，
+	 * 避免静态仓储与动态层出现两套方言来源。
+	 */
+	public static MetaMapperEngine forDataSource(String defaultPoolName, DataSource dataSource,
+			MetaMapperOptions options, Function<DataSource, ConnectionSource> connectionSources, Dialect dialect) {
+		validateForDataSource(dataSource, connectionSources);
+		if (dialect == null) {
+			throw new IllegalArgumentException("dialect must not be null");
+		}
+		MetaEntityRegistry entities = entityRegistry(options);
+		return new MetaMapperEngine(defaultPoolName, poolName -> {
+			DataSource target = targetDataSource(defaultPoolName, dataSource, poolName);
+			return createClient(poolName, target, options, entities, connectionSources, dialect);
+		}, entities, options.tableCacheSize());
+	}
+
+	private static void validateForDataSource(DataSource dataSource,
+			Function<DataSource, ConnectionSource> connectionSources) {
 		if (dataSource == null) {
 			throw new IllegalArgumentException("dataSource must not be null");
 		}
 		if (connectionSources == null) {
 			throw new IllegalArgumentException("connectionSources must not be null");
 		}
-		MetaEntityRegistry entities = entityRegistry(options);
-		return new MetaMapperEngine(defaultPoolName, poolName -> {
-			DataSource target = poolName.equals(defaultPoolName) ? dataSource : MetaDataSource.get(poolName);
-			return createClient(poolName, target, options, entities, connectionSources);
-		}, entities, options.tableCacheSize());
+	}
+
+	private static DataSource targetDataSource(String defaultPoolName, DataSource dataSource, String poolName) {
+		return poolName.equals(defaultPoolName) ? dataSource : MetaDataSource.get(poolName);
 	}
 
 	/** 实体模型注册表：统一通用 MetaClass，全引擎共享一份。 */
@@ -142,7 +162,12 @@ public final class MetaMapperEngine {
 
 	private static MetaMapperClient createClient(String poolName, DataSource dataSource, MetaMapperOptions options,
 			MetaEntityRegistry entities, Function<DataSource, ConnectionSource> connectionSources) {
-		Dialect dialect = DialectResolver.resolve(dataSource);
+		return createClient(poolName, dataSource, options, entities, connectionSources,
+				DialectResolver.resolve(dataSource));
+	}
+
+	private static MetaMapperClient createClient(String poolName, DataSource dataSource, MetaMapperOptions options,
+			MetaEntityRegistry entities, Function<DataSource, ConnectionSource> connectionSources, Dialect dialect) {
 		ConnectionSource connectionSource = new PerThreadConnectionSource(
 				() -> connectionSources.apply(dataSource));
 		AutumnJdbc jdbc = new AutumnJdbc(connectionSource, dialect, options.fetchPolicy());

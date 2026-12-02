@@ -6,12 +6,18 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import javax.sql.DataSource;
 
+import com.zaxxer.hikari.HikariDataSource;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration;
+import org.springframework.boot.jdbc.autoconfigure.DataSourceTransactionManagerAutoConfiguration;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.boot.transaction.autoconfigure.TransactionAutoConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import xyz.wewin.autumn.data.jdbc.runtime.AutumnJdbc;
@@ -34,10 +40,21 @@ class AutumnDataJdbcSpringConnectionTests {
 
 	private static final String INSERT_ROW = "INSERT INTO spring_tx_demo (name) VALUES (?)";
 
+	private static final String URL = "jdbc:h2:mem:spring-conn;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1";
+
 	private final ApplicationContextRunner contextRunner = new ApplicationContextRunner()
 		.withConfiguration(AutoConfigurations.of(DataSourceAutoConfiguration.class,
 				AutumnDataJdbcAutoConfiguration.class))
-		.withPropertyValues("spring.datasource.url=jdbc:h2:mem:spring-conn;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1",
+		.withPropertyValues("spring.datasource.url=" + URL,
+				"spring.datasource.hikari.maximum-pool-size=4");
+
+	private final ApplicationContextRunner transactionalContextRunner = new ApplicationContextRunner()
+		.withConfiguration(AutoConfigurations.of(DataSourceAutoConfiguration.class,
+				DataSourceTransactionManagerAutoConfiguration.class,
+				TransactionAutoConfiguration.class,
+				AutumnDataJdbcAutoConfiguration.class))
+		.withUserConfiguration(TransactionalWriterConfiguration.class)
+		.withPropertyValues("spring.datasource.url=" + URL,
 				"spring.datasource.hikari.maximum-pool-size=4");
 
 	@Test
@@ -47,7 +64,7 @@ class AutumnDataJdbcSpringConnectionTests {
 			JdbcTemplate jdbc = new JdbcTemplate(dataSource);
 			resetTable(jdbc);
 			AutumnJdbc autumn = context.getBean(AutumnJdbc.class);
-			TransactionTemplate transaction = new TransactionTemplate(new DataSourceTransactionManager(dataSource));
+			TransactionTemplate transaction = new TransactionTemplate(context.getBean(PlatformTransactionManager.class));
 
 			assertThatThrownBy(() -> transaction.executeWithoutResult(status -> {
 				autumn.update(INSERT_ROW, "rollback");
@@ -57,6 +74,35 @@ class AutumnDataJdbcSpringConnectionTests {
 
 			transaction.executeWithoutResult(status -> autumn.update(INSERT_ROW, "commit"));
 			assertThat(countRows(jdbc)).isOne();
+		});
+	}
+
+	@Test
+	void transactionalAnnotationUsesContainerTransactionManagerAndRollsBack() {
+		this.transactionalContextRunner.run(context -> {
+			assertThat(context).hasSingleBean(PlatformTransactionManager.class);
+			DataSource dataSource = context.getBean(DataSource.class);
+			JdbcTemplate jdbc = new JdbcTemplate(dataSource);
+			resetTable(jdbc);
+			TransactionalWriter writer = context.getBean(TransactionalWriter.class);
+
+			assertThatThrownBy(() -> writer.insertAndFail("rollback"))
+					.isInstanceOf(IllegalStateException.class);
+			assertThat(countRows(jdbc)).isZero();
+
+			writer.insert("commit");
+			assertThat(countRows(jdbc)).isOne();
+		});
+	}
+
+	@Test
+	void releasesHikariConnectionAfterNonTransactionalStaticOperation() {
+		this.contextRunner.run(context -> {
+			HikariDataSource dataSource = context.getBean(HikariDataSource.class);
+			AutumnJdbc autumn = context.getBean(AutumnJdbc.class);
+
+			assertThat(autumn.count("SELECT 1")).isEqualTo(1L);
+			assertThat(dataSource.getHikariPoolMXBean().getActiveConnections()).isZero();
 		});
 	}
 
@@ -108,6 +154,35 @@ class AutumnDataJdbcSpringConnectionTests {
 			assertThat(second.get()).isNotNull();
 			assertThat(first.get()).isNotSameAs(second.get());
 		});
+	}
+
+	@Configuration(proxyBeanMethods = false)
+	static class TransactionalWriterConfiguration {
+
+		@Bean
+		TransactionalWriter transactionalWriter(AutumnJdbc autumnJdbc) {
+			return new TransactionalWriter(autumnJdbc);
+		}
+	}
+
+	static class TransactionalWriter {
+
+		private final AutumnJdbc autumnJdbc;
+
+		TransactionalWriter(AutumnJdbc autumnJdbc) {
+			this.autumnJdbc = autumnJdbc;
+		}
+
+		@Transactional
+		public void insert(String name) {
+			this.autumnJdbc.update(INSERT_ROW, name);
+		}
+
+		@Transactional
+		public void insertAndFail(String name) {
+			this.autumnJdbc.update(INSERT_ROW, name);
+			throw new IllegalStateException("boom");
+		}
 	}
 
 	private static void resetTable(JdbcTemplate jdbc) {

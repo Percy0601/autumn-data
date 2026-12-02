@@ -16,18 +16,12 @@ import java.util.Set;
 /**
  * 元类：既是 JSON 元模型的描述对象，也是运行期实体的公共契约。
  *
- * <p>两种用法共用同一层 API：</p>
- * <ul>
- *   <li><b>完全动态</b>：直接 {@code new MetaClass()} 后 {@code setProperties(...)}，
- *       {@link #get(String)} / {@link #set(String, Object)} 走属性列表（本质是一个带类型的 Map）；</li>
- *   <li><b>运行期生成的实体</b>：{@code autumn-data-meta-jdbc} 按表结构直接生成
- *       {@code MetaClass} 的子类并编译加载，子类有真实字段与类型化 getter，
- *       覆写 {@link #get(String)} / {@link #getProperties()} 后直接读字段——
- *       <b>逐行映射零反射</b>，静态类型又能保留。</li>
- * </ul>
+ * <p>统一用一层 API：{@code new MetaClass()} 后 {@code setProperties(...)} 是完全动态形态；
+ * 按数据库表结构构造出来的 {@code MetaClass} 把列类型、主键、自增等信息放在属性列表上。
+ * 调用方只面向 {@code MetaClass} 编程，动态层不再运行期生成实体子类，也不依赖反射。</p>
  *
- * <p>调用方只需要面向 {@code MetaClass} 编程：拿到的究竟是通用容器还是生成类，
- * 由表结构在运行期决定，这正是「介于完全动态与完全静态之间」的那一层。</p>
+ * <p>{@link #get(String)} / {@link #set(String, Object)} 按属性名读写（大小写不敏感），
+ * 属性查找用惰性索引，避免逐列线性扫描；通过 {@link #setProperties(List)} 替换列视图时索引自动失效。</p>
  *
  * <p>两种形态共用同一套变更追踪（{@link #markChanged(String)} / {@link #isChanged(String)}）：
  * 写值才算脏，从结果集读值不算脏，因此「部分更新只写改过的列」这件事不依赖调用方额外传一个字段清单。</p>
@@ -62,6 +56,12 @@ public class MetaClass {
      * <p>键按小写归一，读写因此大小写不敏感；懒分配，纯读出来的行不占这份内存。</p>
      */
     private Map<String, MetaProperty> dynamic;
+
+    /**
+     * 属性名（小写归一）到属性的惰性索引：避免每次 {@code get/set/has} 都线性遍历属性列表。
+     * {@code setProperties(...)} 或动态新增属性时增量维护；纯读实体不占这份内存。
+     */
+    private Map<String, MetaProperty> propertyIndex;
 
     public String getName() {
         return name;
@@ -112,34 +112,37 @@ public class MetaClass {
 
     public void setProperties(List<MetaProperty> properties) {
         this.properties = properties;
+        this.propertyIndex = null;
     }
 
     // ------------------------------------------------------------------
     // 公共契约：按属性名读写（大小写不敏感）
-    // 运行期生成的子类会覆写 get/set，把这段遍历换成直接字段访问
     // ------------------------------------------------------------------
 
     /**
      * 按属性名取描述对象；不存在返回 {@code null}。
      *
-     * <p>刻意走 {@link #getProperties()} 这个可覆写方法而不是直接读字段：运行期生成的
-     * 实体子类用真实字段摊出元属性视图，基类这一层必须能看到它们。</p>
+     * <p>第一次访问时按 {@link #getProperties()} 建惰性索引，后续查找 O(1)；
+     * 索引刻意走可覆写的 {@code getProperties()}，兼容自定义列视图。</p>
      */
     public MetaProperty property(String propertyName) {
         if (propertyName == null) {
             return null;
         }
-        List<MetaProperty> current = getProperties();
-        if (current == null) {
-            return null;
-        }
-        for (MetaProperty property : current) {
-            if (property != null && property.getName() != null
-                    && property.getName().equalsIgnoreCase(propertyName)) {
-                return property;
+        Map<String, MetaProperty> index = this.propertyIndex;
+        if (index == null) {
+            index = new LinkedHashMap<>();
+            List<MetaProperty> current = getProperties();
+            if (current != null) {
+                for (MetaProperty property : current) {
+                    if (property != null && property.getName() != null) {
+                        index.putIfAbsent(normalize(property.getName()), property);
+                    }
+                }
             }
+            this.propertyIndex = index;
         }
-        return null;
+        return index.get(normalize(propertyName));
     }
 
     /** 按属性名取值（大小写不敏感）；不存在返回 {@code null}。 */
@@ -165,7 +168,11 @@ public class MetaClass {
         if (this.dynamic == null) {
             this.dynamic = new LinkedHashMap<>();
         }
-        this.dynamic.put(normalize(propertyName), added);
+        String key = normalize(propertyName);
+        this.dynamic.put(key, added);
+        if (this.propertyIndex != null) {
+            this.propertyIndex.put(key, added);
+        }
         markChanged(propertyName);
     }
 

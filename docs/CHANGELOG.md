@@ -3,6 +3,22 @@
 本文收录 README 精简前的开发进度清单（迁移于 2026-11-23），保留当时的实现细节与技术取舍。
 当前能力以 [README.md](../README.md) 与 [docs/meta-dynamic-crud.md](meta-dynamic-crud.md) 为准。
 
+## 2026-12-02 JDBC 数据访问层收口
+
+- [x] 统一 `ConnectionSource` 操作边界：静态仓储与动态层共用嵌套计数，最外层才归还连接；
+      修复非事务态静态仓储借连接不还、分页 / 批处理被拆到多条连接的问题。
+- [x] 显式事务状态健壮化：拒绝嵌套 `begin()`，提交 / 回滚 / 关闭均复位 autocommit 并关闭连接，
+      未提交事务在 `close()` 时先回滚；`Autumn` 改为按线程隔离的连接源。
+- [x] Spring starter 补齐事务管理器兜底（`JdbcTransactionManager`），自动配置排在 Boot 事务配置之后；
+      静态 / 动态两条线复用同一个 `Dialect` Bean 与同一默认池名。
+- [x] MySQL / PostgreSQL 语法收口：标识符引号转义、`Locale.ROOT` 与兼容产品识别、布尔逻辑删除字面量、
+      auto XML 指纹包含方言（版本升到 5），换库后整份重写生成语句。
+- [x] 性能：`MetaClass.property()` 改为惰性索引，避免删除运行期生成子类后逐列线性扫描。
+- [x] GraalVM Native：补齐 spec JSON / 仓储清单资源 hints、生成仓储实现与 XML `resultType` 反射 hints；
+      APT 与 common 自带 native-image metadata；核心 JDBC 模块移除未使用的 Hikari / JPA / slf4j 依赖。
+- [x] 新增连接生命周期、事务注解、方言兼容、MetaClass 索引、生成器方言与 native hints 测试；
+      全 reactor 37 suite / 279 用例通过。
+
 ## 2026-11-25 动态层收敛（以本节为准，下面为历史记录）
 
 - [x] 目录统一为 `{root}/{数据源}-default/{命名空间}-default/{spec,auto}`：`spec/xml` 手写只读，

@@ -1,0 +1,11 @@
+{
+  "resources": {
+    "includes": [
+      { "pattern": "meta-model\\.json$" },
+      { "pattern": "meta-data/.*\\.xml$" },
+      { "pattern": "meta-data/.*\\.json$" },
+      { "pattern": "META-INF/autumn-data/repositories$" }
+    ]
+  },
+  "bundles": []
+}

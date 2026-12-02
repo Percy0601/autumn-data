@@ -1,0 +1,21 @@
+[
+  {
+    "name": "xyz.wewin.autumn.data.common.meta.MetaClass",
+    "allDeclaredConstructors": true,
+    "allPublicMethods": true
+  },
+  {
+    "name": "xyz.wewin.autumn.data.common.meta.MetaProperty",
+    "allDeclaredConstructors": true,
+    "allPublicMethods": true
+  },
+  {
+    "name": "xyz.wewin.autumn.data.common.meta.MetaCollection",
+    "allDeclaredConstructors": true,
+    "allPublicMethods": true
+  },
+  {
+    "name": "xyz.wewin.autumn.data.common.meta.MetaType",
+    "allPublicMethods": true
+  }
+]
