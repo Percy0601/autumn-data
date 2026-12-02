@@ -47,8 +47,8 @@ import xyz.wewin.autumn.data.meta.jdbc.support.MetaDirectories;
  * <p>推荐调用顺序：{@code POST /metadata/init} → {@code GET /metadata/schema} →
  * {@code POST /metadata/rows} → {@code GET /metadata/rows} → {@code POST /metadata/column} →
  * {@code GET /metadata/statements} → {@code GET /metadata/query/statement} →
- * {@code GET /metadata/cache} → {@code GET /metadata/safety} →
- * {@code DELETE /metadata/drop}。</p>
+ * {@code GET /metadata/cache} → {@code POST /metadata/tx/commit} →
+ * {@code POST /metadata/tx/rollback?mode=runtime} → {@code DELETE /metadata/drop}。</p>
  *
  * <p>覆盖的能力：运行期建表不重启即 CRUD、统一用 common 的 {@link MetaClass} 承载任意表结构
  * （属性描述里带着每列的 Java/JDBC 类型）、加列后 refresh 用新结构继续读写、
@@ -65,7 +65,7 @@ import xyz.wewin.autumn.data.meta.jdbc.support.MetaDirectories;
 public class MetaDataController {
 
 	/** 运行期建出来的演示表：单一自增主键 + 逻辑删除列（查询自动追加 deleted_flag = 0）。 */
-	private static final String TABLE = "meta_demo_form";
+	static final String TABLE = "meta_demo_form";
 
 	private static final Pattern COLUMN_NAME = Pattern.compile("[A-Za-z][A-Za-z0-9_]{0,30}");
 
@@ -77,12 +77,16 @@ public class MetaDataController {
 
 	private final JdbcOperations jdbc;
 
+	/** 事务演示单独成 Bean：{@code @Transactional} 靠代理生效，控制器自调用不进代理。 */
+	private final MetaTransactionService transactions;
+
 	/** spec/xml 手写语句目录；纯内存模式为 null。init/drop 时只清理本演示表自己的 spec 文件。 */
 	private final Path sqlDirectory;
 
-	public MetaDataController(JdbcOperations jdbc,
+	public MetaDataController(JdbcOperations jdbc, MetaTransactionService transactions,
 			@Value("${autumn.data.meta.mapper.meta-directory:meta-data}") String metaDirectory) {
 		this.jdbc = jdbc;
+		this.transactions = transactions;
 		this.sqlDirectory = MetaDirectories.of(metaDirectory).specXmlDirectory("default", "default");
 	}
 
@@ -567,6 +571,65 @@ public class MetaDataController {
 				"entityClass", rebuilt.getClass().getName(), "stats", MetaMapper.cacheStats());
 	}
 
+	// ==================================================================
+	// 五、Spring 事务管理器：动态层与 JdbcTemplate 共用同一事务边界
+	// ==================================================================
+
+	/**
+	 * 声明式事务提交：动态层写 + JdbcTemplate 改 + 事务内动态层回读，三步在一个事务里。
+	 * 返回的 {@code rowsAfterCommit} 是方法退出（提交）之后另起一次查询看到的物理行数。
+	 */
+	@PostMapping("/tx/commit")
+	public Map<String, Object> transactionCommit(
+			@RequestParam(required = false, defaultValue = "") String formNo) {
+		requireInitialized();
+		String no = formNo == null || formNo.isBlank() ? "TX-" + System.nanoTime() : formNo;
+		Map<String, Object> inTx = this.transactions.commitMixed(no);
+		return linked("inTx", inTx, "formNo", no,
+				"rowsAfterCommit", this.transactions.countByFormNo(no));
+	}
+
+	/**
+	 * 三种回滚口径：{@code runtime}（RuntimeException 默认回滚）、
+	 * {@code checked}（受检异常 + rollbackFor 回滚）、{@code programmatic}（TransactionTemplate）。
+	 * 异常在事务服务边界被吞掉只为演示，事务本身已经在异常抛出时回滚。
+	 */
+	@PostMapping("/tx/rollback")
+	public Map<String, Object> transactionRollback(
+			@RequestParam(defaultValue = "runtime") String mode) {
+		requireInitialized();
+		String no = "TX-" + System.nanoTime();
+		String thrown;
+		switch (mode) {
+			case "runtime" -> {
+				try {
+					this.transactions.rollbackOnRuntimeException(no);
+					thrown = "none";
+				}
+				catch (RuntimeException ex) {
+					thrown = ex.getMessage();
+				}
+			}
+			case "checked" -> {
+				try {
+					this.transactions.rollbackOnCheckedException(no);
+					thrown = "none";
+				}
+				catch (Exception ex) {
+					thrown = ex.getMessage();
+				}
+			}
+			case "programmatic" -> {
+				Map<String, Object> result = this.transactions.programmaticRollback(no);
+				return linked("mode", mode, "formNo", no, "thrown", result.get("reason"),
+						"rowsAfterRollback", result.get("rows"));
+			}
+			default -> throw new IllegalArgumentException("mode must be runtime | checked | programmatic");
+		}
+		return linked("mode", mode, "formNo", no, "thrown", thrown,
+				"rowsAfterRollback", this.transactions.countByFormNo(no));
+	}
+
 	/** 概览 + 端点索引，方便直接照着敲 URL 手工验证。 */
 	@GetMapping("/summary")
 	public Map<String, Object> summary() {
@@ -589,7 +652,8 @@ public class MetaDataController {
 				"GET /metadata/statements", "GET /metadata/query/statement?status=1&minAmount=50&page=0&size=5",
 				"GET /metadata/cache",
 				"POST /metadata/cache/clear?scope=table", "POST /metadata/reload",
-				"GET /metadata/safety", "GET /metadata/engine"));
+				"GET /metadata/safety", "GET /metadata/engine",
+				"POST /metadata/tx/commit", "POST /metadata/tx/rollback?mode=runtime|checked|programmatic"));
 		return out;
 	}
 

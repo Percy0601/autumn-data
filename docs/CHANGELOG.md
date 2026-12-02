@@ -3,6 +3,19 @@
 本文收录 README 精简前的开发进度清单（迁移于 2026-11-23），保留当时的实现细节与技术取舍。
 当前能力以 [README.md](../README.md) 与 [docs/meta-dynamic-crud.md](meta-dynamic-crud.md) 为准。
 
+## 2026-12-02 事务演示端点与 GraalVM native 实测
+
+- [x] `starter-using` 新增 `MetaTransactionService`（独立 Bean，`@Transactional` 走代理）：
+      动态层 + JdbcTemplate 同事务提交、RuntimeException 默认回滚、受检异常 `rollbackFor` 回滚、
+      `TransactionTemplate` 编程式回滚；控制器暴露 `POST /metadata/tx/commit` 与
+      `POST /metadata/tx/rollback?mode=runtime|checked|programmatic`。
+- [x] `MetaDataControllerTest` 补 2 例（事务三回滚 + HTTP 冒烟、非事务读连接归还回归），
+      5 例全过；全 reactor `mvn -B clean test` EXIT=0。
+- [x] GraalVM native 实测：`mvn -Pnative package -pl autumn-data-jdbc-spring-boot-starter-using -am -DskipTests`
+      产出 101 MiB exe，启动 0.134 s；动态建表、CRUD、分页、XML 语句、缓存诊断与全部事务端点均 HTTP 200，
+      运行日志无警告 / 异常。Windows 非交互式 shell 需先设 `INCLUDE`/`LIB` 指向 MSVC + Windows SDK，
+      否则 `cl.exe` 找不到 `stdio.h`（native-image 自动探测到的编译器不会自动注入 SDK 环境）。
+
 ## 2026-12-02 JDBC 数据访问层收口
 
 - [x] 统一 `ConnectionSource` 操作边界：静态仓储与动态层共用嵌套计数，最外层才归还连接；

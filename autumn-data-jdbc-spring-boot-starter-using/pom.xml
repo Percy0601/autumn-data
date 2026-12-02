@@ -69,6 +69,10 @@
 
 		构建（Windows 下需已安装 Visual Studio C++ 生成工具，native-maven-plugin 会自动探测 MSVC）：
 			mvnw -Pnative package -pl autumn-data-jdbc-spring-boot-starter-using -am -DskipTests
+		注意：在非交互式 shell（CI / 脚本）里自动探测只给出 cl.exe 路径，不会注入 INCLUDE / LIB，
+		会报「stdio.h: No such file or directory」；先设置这两个环境变量指向 MSVC 的 include / lib\x64
+		与 Windows SDK 的 Include\{版本}\{ucrt,um,shared} / Lib\{版本}\{ucrt,um}\x64 再构建。
+		实测产物 target/autumn-data-using.exe 约 101 MiB，启动约 0.13 秒。
 		产物：
 			target/autumn-data-using.exe（Windows）/ target/autumn-data-using（Linux、macOS）
 

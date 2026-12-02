@@ -75,6 +75,7 @@ MetaMapper.of("tenant-a", "erp").findList("form_order", params);  // 绑定数�
 - Spring 下 `SpringConnectionSource` 复用 `DataSourceUtils` 绑定的连接；事务边界由业务层 `@Transactional` / `TransactionTemplate` 提供。starter 在 Boot 的事务自动配置被排除时补一个 `JdbcTransactionManager` 兜底；已有任意 `TransactionManager` 时完全退让。
 - 静态仓储与动态 `MetaMapper` 共用容器里的同一个 `Dialect` Bean，`autumn.data.jdbc.dialect` 对两条线同时生效；接管多池模式下默认池名以 `autumn.data.meta.default-pool-name` 为准。
 - 无 Spring 时用 `Autumn.begin()/commit()/rollback()/close()`；同一个 `Autumn` 实例的多个仓储共享当前线程的连接源，显式事务不会被单次操作边界提前归还。
+- 演示模块 `starter-using` 的 `POST /metadata/tx/commit` 与 `POST /metadata/tx/rollback?mode=runtime|checked|programmatic` 可直接验证：动态层 `MetaMapper` 与 `JdbcTemplate` 在同一事务里互相可见，RuntimeException / 显式 `rollbackFor` / `TransactionTemplate` 三种回滚都不留残行。
 
 ## 依赖策略
 

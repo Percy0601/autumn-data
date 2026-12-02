@@ -12,6 +12,8 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 
+import javax.sql.DataSource;
+
 import org.junit.jupiter.api.MethodOrderer;
 import org.junit.jupiter.api.Order;
 import org.junit.jupiter.api.Test;
@@ -19,6 +21,8 @@ import org.junit.jupiter.api.TestMethodOrder;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.core.env.Environment;
+
+import com.zaxxer.hikari.HikariDataSource;
 
 import xyz.wewin.autumn.data.common.meta.MetaClass;
 import xyz.wewin.autumn.data.meta.jdbc.MetaMapper;
@@ -47,6 +51,9 @@ class MetaDataControllerTest {
 
 	@Autowired
 	Environment environment;
+
+	@Autowired
+	DataSource dataSource;
 
 	private final HttpClient http = HttpClient.newHttpClient();
 
@@ -193,8 +200,56 @@ class MetaDataControllerTest {
 		assertThat(get("/metadata/safety", 200)).contains("valueInSqlText");
 		assertThat(get("/metadata/statements", 200)).contains("statementFile");
 		assertThat(request("POST", "/metadata/rows?count=1", 200)).contains("generatedKeys");
+		assertThat(request("POST", "/metadata/tx/commit", 200)).contains("rowsAfterCommit");
+		assertThat(request("POST", "/metadata/tx/rollback?mode=runtime", 200)).contains("rowsAfterRollback");
+		assertThat(request("POST", "/metadata/tx/rollback?mode=checked", 200)).contains("rowsAfterRollback");
+		assertThat(request("POST", "/metadata/tx/rollback?mode=programmatic", 200)).contains("rowsAfterRollback");
 		assertThat(request("DELETE", "/metadata/drop", 200)).contains("dropped");
 		assertThat(get("/metadata/schema", 400)).contains("/metadata/init");
+	}
+
+	/** 声明式事务与三种回滚路径：动态层和 JdbcTemplate 必须在同一个 Spring 事务里。 */
+	@Test
+	@Order(4)
+	void transactionsCommitAndRollbackWithSpringManager() {
+		this.controller.init(); // @Order(3) 最后 drop 了表，自己带前置动作
+
+		String commitNo = "TX-COMMIT-" + System.nanoTime();
+		Map<String, Object> commit = this.controller.transactionCommit(commitNo);
+		@SuppressWarnings("unchecked")
+		Map<String, Object> inTx = (Map<String, Object>) commit.get("inTx");
+		assertThat(inTx).containsEntry("txActive", Boolean.TRUE)
+				.containsEntry("jdbcUpdated", 1)
+				.containsEntry("remarkInTx", "tx-mixed")
+				.containsEntry("title", "tx-commit");
+		assertThat(commit).containsEntry("rowsAfterCommit", 1L);
+		Map<?, ?> reread = (Map<?, ?>) this.controller
+				.findById(((Number) inTx.get("id")).longValue()).get("row");
+		assertThat(reread.get("remark")).isEqualTo("tx-mixed");
+
+		for (String mode : List.of("runtime", "checked", "programmatic")) {
+			Map<String, Object> rolled = this.controller.transactionRollback(mode);
+			assertThat((String) rolled.get("thrown")).as(mode).contains("demo");
+			assertThat(rolled).as(mode).containsEntry("rowsAfterRollback", 0L);
+		}
+		assertThatThrownBy(() -> this.controller.transactionRollback("unknown"))
+				.isInstanceOf(IllegalArgumentException.class)
+				.hasMessageContaining("mode must be");
+	}
+
+	/** 非事务读必须归还连接：循环读之后 Hikari 活跃连接数回到调用前，验证连接边界收口。 */
+	@Test
+	@Order(5)
+	void nonTransactionalReadsReleaseConnections() {
+		this.controller.init();
+		assertThat(this.dataSource).isInstanceOf(HikariDataSource.class);
+		var pool = ((HikariDataSource) this.dataSource).getHikariPoolMXBean();
+		int before = pool.getActiveConnections();
+		for (int i = 0; i < 20; i++) {
+			assertThat(this.controller.findById(1L)).containsKey("row");
+			assertThat(this.controller.findRows(1, null, null, 0, 2, "id", false)).containsKey("content");
+		}
+		assertThat(pool.getActiveConnections()).isEqualTo(before);
 	}
 
 	private String get(String path, int expectedStatus) throws Exception {
