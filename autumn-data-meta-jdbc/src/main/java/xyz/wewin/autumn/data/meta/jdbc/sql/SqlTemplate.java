@@ -57,12 +57,16 @@ public final class SqlTemplate {
 
 	private final List<MapperDefinition.ResultMapping> resultMappings;
 
+	/** 语句声明的返回类型全称（MetaClass 或 Java 类）；未声明时为 {@code null}。 */
+	private final String resultType;
+
 	SqlTemplate(MapperDefinition.StatementDefinition statement) {
 		this.id = statement.id();
 		this.type = statement.type();
 		this.nodes = List.copyOf(statement.template());
 		this.resultMappings = statement.resultMappings() == null ? List.of()
 				: List.copyOf(statement.resultMappings());
+		this.resultType = statement.resultType();
 	}
 
 
@@ -74,6 +78,11 @@ public final class SqlTemplate {
 	/** 语句类型，决定走查询还是更新执行。 */
 	public MapperDefinition.StatementType type() {
 		return this.type;
+	}
+
+	/** 返回类型全称：MetaClass（{@code namespace.name}）或 Java 类（{@code com.acme.Order}）。 */
+	public String resultType() {
+		return this.resultType;
 	}
 
 	/** 语句声明的结果列映射；空表示按当前表结构的列清单读取。 */

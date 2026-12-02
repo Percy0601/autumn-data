@@ -59,14 +59,15 @@ MetaMapper.of("tenant-a", "erp").findList("form_order", params);  // 绑定数�
 
 ## 动态表 CRUD 要点
 
-- **实体统一是 common 的 `MetaClass`**：每行一份属性列表，属性上带 Java / JDBC 类型、主键、自增；没有运行期 javac、没有生成子类、没有反射代理，Native Image / JRE 都能跑。`entityType(table)` 恒为 `MetaClass.class`。
-- **一份 JSON 就是一个类定义**：`spec/{表名}.json` 描述 name / namespace / metaType / logicDeleteColumn / properties；定义优先，缺列由数据库补齐，读行时按 `properties[].type` 收口值。完整示例：[DEMO_ORDER.json](docs/examples/meta-data/example-default/example-default/spec/DEMO_ORDER.json)。
+- **实体默认统一是 common 的 `MetaClass`**：每行一份属性列表，属性上带 Java / JDBC 类型、主键、自增；普通动态表不跑运行期 javac、不生成子类、不做反射代理，Native Image / JRE 都能跑。`entityType(table)` 恒为 `MetaClass.class`；只有 XML 显式声明 Java 类 `resultType` 时才走反射映射。
+- **一份 JSON 就是一个类定义，按包路径寻址**：规范位置 `spec/{namespace}/{表名}.json`，兼容旧的 `spec/{表名}.json`；全称 = `namespace.name`（如 `PUBLIC.DEMO_ORDER`），文件路径按标准 Java 包约定把点换成目录。定义优先，缺列由数据库补齐，读行时按 `properties[].type` 收口值。完整示例：[DEMO_ORDER.json](docs/examples/meta-data/example-default/example-default/spec/DEMO_ORDER.json)。
+- **`resultType` 只接受全称，且 MetaClass 优先**：`resultType="PUBLIC.DEMO_ORDER"` 按定义返回 `MetaClass`，`resultType="com.acme.Order"` 反射映射成 Java 实例；同名同路径两者都存在时以 MetaClass 定义为准。简单名、`map`、`metaclass` 一律报错。普通 `selectList` 只接收 MetaClass 行，Java 类要用 `selectList(..., Order.class)` / `selectOne` / `selectPage` 的类型化重载。
 - **SQL 只有一套语法、两张文件**：`spec/xml/{表名}.xml` 是手写资产（框架只读），`auto/xml/{表名}.xml` 是框架生成的七条默认语句（结构指纹变化整份重写）；同 id 时 spec 覆盖 auto。路径为 `{根}/{数据源}-default/{命名空间}-default/...`。语法与静态线同一套 XML 方言：`#{}` 绑定、`${}` 标识符白名单、`<if>/<where>/<trim>/<foreach>/<choose>/<sql>/<include>/<resultMap>`，另有 `changed('col')`。完整示例：[DEMO_ORDER.xml](docs/examples/meta-data/example-default/example-default/spec/xml/DEMO_ORDER.xml)。
 - **查询 = 参数实体 + XML `<if>`；写入 = 实体变更集**（显式置 NULL 与「这列没动」是两件事）；**删除语义由 XML 的 `delete` 语句决定**（有逻辑删除列默认逻辑删，否则物理删，可覆盖）。
 - **缓存全部有界 LRU**：表快照 / 实体模型 / JSON 定义 / 语句 AST / 执行计划 / 池客户端各有上限；自研 `MetaCache` + `LruMetaCache` + `MetaCaches`，不引缓存库、不引 Spring 运行期。
 - 多池用 `MetaMapper.of(池, 命名空间)` 绑定句柄，不塞 ThreadLocal；连接池与事务沿用使用方的 Spring `DataSource`。
 
-配置项：`autumn.data.meta.mapper.meta-directory`（默认 `meta-data`，空串纯内存）、`generate-files`、`table-cache-size`、`statement-cache-size`、`default-list-limit`、`logic-delete-columns`。多数据源接管开关 `autumn.data.meta.enabled=true`，额外池 `autumn.data.meta.pools.<名称>.*` 懒建 + 空闲回收，Spring 事务只绑默认池。详见 [docs/meta-dynamic-crud.md](docs/meta-dynamic-crud.md)。
+配置项：`autumn.data.meta.mapper.meta-directory`（默认 `meta-data`；支持逗号分隔多个根与 `classpath:` 前缀，空串纯内存）、`generate-files`、`table-cache-size`、`statement-cache-size`、`default-list-limit`、`logic-delete-columns`。读链遵循**约定优于配置**：不配置（值为默认 `meta-data`）时走 `/opt/meta-data > 工程内 meta-data > classpath`（只读兜底）；显式配置多根就完全按声明顺序、不再追加约定项，自定义优先且不会被 `/opt` 压过；写文件落第一个可写目录根（`/opt` 可写时同样可写）。`MetaDirectories.of()` 与 `resolve()` 等价。多数据源接管开关 `autumn.data.meta.enabled=true`，额外池 `autumn.data.meta.pools.<名称>.*` 懒建 + 空闲回收，Spring 事务只绑默认池。详见 [docs/meta-dynamic-crud.md](docs/meta-dynamic-crud.md)。
 
 ## 依赖策略
 

@@ -15,16 +15,26 @@
 {root}/
   {数据源}-default/{命名空间}-default/
     spec/
-      {表名}.json        实体类定义（使用方资产；框架只读，缺失时可按库结构生成模板）
-      xml/{表名}.xml      手写 SQL（使用方资产；框架只读、绝不覆盖）
-      vo/                 使用方自建 VO 的约定位置（框架不读写）
+      {namespace}/{表名}.json  实体类定义（规范布局：namespace 与类名分开，等价于包路径）
+      {表名}.json             旧布局，仍兼容读取（仅当文件里声明的全称与请求一致）
+      xml/{表名}.xml           手写 SQL（使用方资产；框架只读、绝不覆盖）
+      vo/                      使用方自建 VO 的约定位置（框架不读写）
     auto/
-      xml/{表名}.xml      七条默认 SQL（框架资产；结构指纹变化整份重写）
-      entity/             保留目录，统一 MetaClass 后不再生成实体源码
+      xml/{表名}.xml           七条默认 SQL（框架资产；结构指纹变化整份重写）
+      entity/                  保留目录，统一 MetaClass 后不再生成实体源码
 ```
 
-- 默认 `root = meta-data`，也是 classpath 资源根名；磁盘没有就找
-  `classpath:meta-data/{数据源}-default/{命名空间}-default/spec/xml/{表名}.xml`。
+- `root` 是一条**读链**，遵循**约定优于配置**：不配置（配置值就是默认的 `meta-data`）时走约定链
+  **`/opt/meta-data` > 工程内 `meta-data` > classpath**（classpath 永远最后、只读）；
+  显式配置了根列表就**完全按配置顺序**，不再自动追加 `/opt`、工程目录与 classpath ——
+  自定义优先于约定，显式配置也永远不会被 `/opt` 压过。读文件按链取第一个命中，
+  写文件落第一个可写目录根（classpath 从不写；`/opt` 可写时框架同样往里落生成物）。
+- `autumn.data.meta.mapper.meta-directory` 可以配置多个根（逗号 / 分号 / 换行分隔），条目可写普通路径或
+  `classpath:meta-data`；**声明顺序即优先级**；空串表示纯内存（不读盘、不读 classpath、不写盘）。
+- `MetaDirectories.of(...)` 与 `resolve(...)` 完全等价，所有入口共用同一条读链（不再有严格模式）。
+- 系统目录位置可用 `-Dautumn.data.meta.system-root=/path` 覆盖（测试 / 非常规部署用）。
+- 默认 classpath 资源根是 `meta-data`；手写语句从
+  `classpath:meta-data/{数据源}-default/{命名空间}-default/spec/xml/{表名}.xml` 读取。
 - 数据源 / 命名空间目录固定带 `-default` 后缀（`default` → `default-default`），已带的不会重复加。
 - `spec` 归使用方，`auto` 归框架；**SQL 同 id 时 spec 覆盖 auto**，因此可以换掉任何一条默认语句。
 - `MetaMapper.of(池, 命名空间)` 把两层边界固定在客户端句柄上；`of("tenant-a", "erp")` 对应
@@ -32,8 +42,17 @@
 
 ## 实体：一份 JSON 就是一个类定义
 
-定义文件放在 `spec/{表名}.json`。完整可复制示例：
+定义文件按**标准 Java 包路径**寻址：全称 = `namespace + "." + name`，文件在
+`spec/{namespace 的点换成目录}/{name}.json`。例如 `PUBLIC.DEMO_ORDER` ↔
+`spec/PUBLIC/DEMO_ORDER.json`，`com.acme.sales.Order` ↔ `spec/com/acme/sales/Order.json`。
+旧的扁平布局 `spec/{表名}.json` 仍兼容读取，但只有在文件里声明的 `namespace + name` 与请求全称一致时才算命中，
+避免「同名不同包」被误认。框架生成模板时写规范布局。完整可复制示例：
 [`docs/examples/meta-data/example-default/example-default/spec/DEMO_ORDER.json`](examples/meta-data/example-default/example-default/spec/DEMO_ORDER.json)。
+
+全称的每一段**不要求是合法 Java 标识符**（`-`、`$`、数字开头都可以，贴合运行期建表的真实表名 / schema），
+但仍必须是全称（至少两段、段内不含路径分隔符 / 空白 / Windows 非法字符、不允许空段）；
+落盘时每段统一过 `safeFileName(...)` 做路径安全化，例如 `SYS$DATA.ORDER-ITEM` ↔
+`spec/SYS_DATA/ORDER-ITEM.json`，既不会越界，也不会把同名不同包的定义误认。
 
 ```json
 {
@@ -54,7 +73,7 @@
 | 键 | 作用 |
 | --- | --- |
 | `name` | 类名 = 物理表名；与表名不一致时告警并以库里的表名为准，避免 SQL 指错表 |
-| `namespace` | 落到 `MetaClass.namespace`（schema），参与结构指纹 |
+| `namespace` | 落到 `MetaClass.namespace`（schema），同时是全称的包段；参与结构指纹 |
 | `metaType` | `ENTITY` / `VO` / `DTO`，默认 `ENTITY` |
 | `logicDeleteColumn` | 指定逻辑删除列；为空时沿用自动探测 / 全局配置 |
 | `comment` | 给人看的说明，框架忽略 |
@@ -75,8 +94,51 @@ row.property("amount").getType();                  // java.math.BigDecimal
 row.getProperties().stream().map(MetaProperty::getName).toList();
 ```
 
-`MetaMapper.entityType(table)` 恒返回 `MetaClass.class`；没有 javac、没有 `defineClass`、没有反射代理，
+`MetaMapper.entityType(table)` 恒返回 `MetaClass.class`；普通动态表没有 javac、没有 `defineClass`、没有反射代理，
 Native Image / JRE 环境同样可跑。
+
+## 语句的 resultType：全称，MetaClass 优先
+
+`<select>` 上的 `resultType` 决定**行形状**，不再由“语句挂在哪张表”决定。规则只有一条：
+
+1. 必须是**全称**：MetaClass 的 `namespace.name`（如 `PUBLIC.DEMO_ORDER`）或 Java 类的 `com.acme.Order`；
+   简单名、`map`、`metaclass` 等旧写法直接报错。
+2. 先按全称找 MetaClass 定义（`spec/<包路径>/<类名>.json`，兼容旧扁平文件）；找到就按定义返回 `MetaClass`。
+3. 找不到再 `Class.forName`，按 Java 类反射映射。
+4. **同名同路径两边都存在时以 MetaClass 为准**，不会因为 classpath 里恰好有个同名 Java 类而换掉行形状。
+
+```xml
+<!-- 返回定义里的 PUBLIC.DEMO_ORDER：属性按定义声明收口，结果集多出来的列补成动态属性 -->
+<select id="viewOrder" resultType="PUBLIC.DEMO_ORDER">
+    SELECT o.order_no, o.amount, c.customer_name
+    FROM ${table} o JOIN customer c ON c.customer_no = o.customer_no
+</select>
+
+<!-- 返回 Java 实例：列名 order_no / amount / status 按大小写、下划线、驼峰不敏感匹配字段或 setter -->
+<select id="orderView" resultType="com.acme.sales.OrderView">
+    SELECT order_no, amount, status FROM ${table}
+</select>
+```
+
+Java 类一侧的约束：
+
+- 支持普通类（无参构造 + 非 final 字段 / `setXxx`）和 `record`（按规范构造器组件填值）；
+- 抽象类、接口、没有无参构造的普通类会在第一次解析时报清楚原因；
+- 反射映射只发生在**显式声明 Java resultType 的语句**上，默认七条语句和未声明 resultType 的语句仍走零反射读取器；
+- GraalVM native image 下需要为这些 Java 返回类型注册反射 hint；没注册时运行期会报明确异常，不会静默返回空对象。
+
+调用边界也要对上：普通 `selectList/selectOne/selectPage` 只接收 `MetaClass` 行，遇到 Java 类 resultType 会提示改用类型化重载：
+
+```java
+List<MetaClass> metaRows = MetaMapper.selectList("form_order", "viewOrder", params, MetaClass.class);
+List<OrderView> beans = MetaMapper.selectList("form_order", "orderView", params, OrderView.class);
+Optional<OrderView> one = MetaMapper.selectOne("form_order", "orderView", params, OrderView.class);
+Page<OrderView> page = MetaMapper.selectPage("form_order", "orderView", params, Pageable.of(0, 20),
+        OrderView.class);
+```
+
+有 `<resultMap>` 时只认映射表点名的列（与 MyBatis 的 resultMap 语义一致），未出现在结果集里的定义属性保持空值，
+未映射的结果列不再额外收集；没有 `<resultMap>` 时按结果集列逐个匹配，定义里没声明的列补成动态属性，值不丢。
 
 ## SQL：spec 手写 + auto 生成
 
@@ -151,6 +213,12 @@ MarkedSql sql = client.sqlFor("form_order", "search", query); // 只看文本与
 client.statementIds("form_order");                            // 默认 + spec 自定义
 client.ensureStatementFile("form_order");                     // 显式生成 / 刷新 auto 文件
 
+// resultType 为 Java 类时用类型化重载（普通重载只接 MetaClass 行）
+List<OrderView> beans = client.selectList("form_order", "orderView", query, OrderView.class);
+Optional<OrderView> one = client.selectOne("form_order", "orderView", query, OrderView.class);
+Page<OrderView> beanPage = client.selectPage("form_order", "orderView", query, Pageable.of(0, 20),
+        OrderView.class);
+
 // 缓存
 MetaMapper.refresh("form_order");                    // 表结构 + 模型 + 语句 + 计划一起清
 MetaMapper.cacheStats();
@@ -183,13 +251,22 @@ MetaClass rebuilt = client.reload("form_order");     // 清完立即回读元数
 ## 配置
 
 ```properties
-autumn.data.meta.mapper.meta-directory=meta-data          # 空串 = 纯内存，不落盘
+# 约定优于配置：不配（默认 meta-data）走 /opt/meta-data > 工程内 meta-data > classpath
+# 显式配了就完全按声明顺序，不再自动追加约定项；空串 = 纯内存
+autumn.data.meta.mapper.meta-directory=meta-data
+# 自定义优先级（顺序即优先级，/opt 不会压过显式配置）：
+# autumn.data.meta.mapper.meta-directory=/data/meta,/opt/meta-data,classpath:meta-data
+# autumn.data.meta.mapper.meta-directory=classpath:meta-data
 autumn.data.meta.mapper.generate-files=true               # 是否落盘（默认语句在内存始终可用）
 autumn.data.meta.mapper.table-cache-size=10000
 autumn.data.meta.mapper.statement-cache-size=1000
 autumn.data.meta.mapper.default-list-limit=1000
 autumn.data.meta.mapper.logic-delete-columns=deleted_flag,del_flag,is_deleted
 ```
+
+系统目录位置可用 `-Dautumn.data.meta.system-root=/path` 覆盖（默认 `/opt/meta-data`）。写文件落第一个可写目录根
+（`/opt` 可写时框架同样可以写入）；读文件按读链取第一个命中。若希望 `/opt` 只读、生成物落工程目录，把 `/opt` 挂成只读即可，
+或显式配置 `meta-directory=/opt/meta-data,<工程目录>` 自己排顺序。
 
 Spring Boot 集成在 `autumn-data-jdbc-spring-boot-starter`：`SpringConnectionSource` 让动态层加入
 `@Transactional`，连接池由 Boot 的 `DataSource` 提供。

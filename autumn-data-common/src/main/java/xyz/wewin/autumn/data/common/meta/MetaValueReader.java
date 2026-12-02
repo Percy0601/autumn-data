@@ -47,6 +47,10 @@ public final class MetaValueReader {
 			case "Integer", "int" -> asInt(value);
 			case "Long", "long" -> asLong(value);
 			case "Double", "double" -> asDouble(value);
+			case "Float", "float" -> asFloat(value);
+			case "Short", "short" -> asShort(value);
+			case "Byte", "byte" -> asByte(value);
+			case "Character", "char" -> asCharacter(value);
 			case "BigDecimal" -> asBigDecimal(value);
 			case "Boolean", "boolean" -> asBoolean(value);
 			case "LocalDate" -> asLocalDate(value);
@@ -118,6 +122,62 @@ public final class MetaValueReader {
 		catch (NumberFormatException ex) {
 			throw mismatch(value, "Double");
 		}
+	}
+
+	public static Float asFloat(Object value) {
+		if (value == null || value instanceof Float number) {
+			return (Float) value;
+		}
+		try {
+			if (value instanceof Number number) {
+				return number.floatValue();
+			}
+			return Float.valueOf(asString(value).trim());
+		}
+		catch (NumberFormatException ex) {
+			throw mismatch(value, "Float");
+		}
+	}
+
+	public static Short asShort(Object value) {
+		if (value == null || value instanceof Short number) {
+			return (Short) value;
+		}
+		try {
+			if (value instanceof Number number) {
+				return number.shortValue();
+			}
+			return Short.valueOf(asString(value).trim());
+		}
+		catch (NumberFormatException ex) {
+			throw mismatch(value, "Short");
+		}
+	}
+
+	public static Byte asByte(Object value) {
+		if (value == null || value instanceof Byte number) {
+			return (Byte) value;
+		}
+		try {
+			if (value instanceof Number number) {
+				return number.byteValue();
+			}
+			return Byte.valueOf(asString(value).trim());
+		}
+		catch (NumberFormatException ex) {
+			throw mismatch(value, "Byte");
+		}
+	}
+
+	public static Character asCharacter(Object value) {
+		if (value == null || value instanceof Character character) {
+			return (Character) value;
+		}
+		String text = asString(value);
+		if (text.isEmpty()) {
+			throw mismatch(value, "Character");
+		}
+		return text.charAt(0);
 	}
 
 	public static BigDecimal asBigDecimal(Object value) {

@@ -81,6 +81,8 @@ public final class MetaMapperClient {
 
 	private final MetaSqlFileStore statements;
 
+	private final MetaResultTypeResolver resultTypes;
+
 	private final int defaultListLimit;
 
 	public MetaMapperClient(String poolName, AutumnJdbc jdbc, ConnectionSource connectionSource,
@@ -103,6 +105,8 @@ public final class MetaMapperClient {
 		this.registry = Objects.requireNonNull(registry, "registry");
 		this.entityRegistry = Objects.requireNonNull(entityRegistry, "entityRegistry");
 		this.statements = Objects.requireNonNull(statements, "statements");
+		this.resultTypes = new MetaResultTypeResolver(this.registry.definitions(),
+				MetaMapperClient.class.getClassLoader());
 		this.plans = plans == null ? new MetaPlanCache() : plans;
 		this.defaultListLimit = defaultListLimit;
 	}
@@ -117,6 +121,7 @@ public final class MetaMapperClient {
 		this.entityRegistry = base.entityRegistry;
 		this.plans = base.plans;
 		this.statements = base.statements;
+		this.resultTypes = base.resultTypes;
 		this.defaultListLimit = base.defaultListLimit;
 	}
 
@@ -312,6 +317,38 @@ public final class MetaMapperClient {
 		return rows.isEmpty() ? Optional.empty() : Optional.of(rows.get(0));
 	}
 
+	/**
+	 * 类型化列表：语句的 {@code resultType} 必须是全称。
+	 *
+	 * <p>MetaClass 全称（{@code PUBLIC.DEMO_ORDER}）→ 返回定义里那个 {@link MetaClass}；
+	 * Java 类全称（{@code com.acme.Order}）→ 反射映射成该类的实例。同名同路径时以 MetaClass 为准，
+	 * 这一点与 {@link #selectList(String, String, MetaClass)} 完全一致，只是调用方在这里显式声明了
+	 * 期望类型，编译器 / 调用边界能提前发现“语句声明的类型和 Java 侧对不上”。</p>
+	 */
+	public <T> List<T> selectList(String tableName, String statementId, MetaClass params, Class<T> type) {
+		if (type == null) {
+			throw new IllegalArgumentException("type must not be null");
+		}
+		return query(tableName, statementId, params, this.defaultListLimit, type);
+	}
+
+	/** 限行 + 类型化列表（只跑一条 SELECT，不 count）。 */
+	public <T> List<T> selectList(String tableName, String statementId, MetaClass params, long limit, Class<T> type) {
+		if (type == null) {
+			throw new IllegalArgumentException("type must not be null");
+		}
+		return query(tableName, statementId, params, limit, type);
+	}
+
+	/** 类型化单行：语义同 {@link #selectOne(String, String, MetaClass)}，返回目标类型。 */
+	public <T> Optional<T> selectOne(String tableName, String statementId, MetaClass params, Class<T> type) {
+		if (type == null) {
+			throw new IllegalArgumentException("type must not be null");
+		}
+		List<T> rows = query(tableName, statementId, params, 1, type);
+		return rows.isEmpty() ? Optional.empty() : Optional.of(rows.get(0));
+	}
+
 	/** 执行返回单个数字的 {@code <select>}（{@code COUNT(*)} 之类）。 */
 	public long selectCount(String tableName, String statementId, MetaClass params) {
 		return withConnection(() -> {
@@ -351,6 +388,31 @@ public final class MetaMapperClient {
 			MetaSqlPlan countPlan = this.plans.plan(table, derivedCount(select));
 			List<MetaClass> content = this.jdbc.query(selectPlan, select.values().toArray(), mapper(table, statement),
 					pageable.limit(), pageable.offset());
+			long total = this.jdbc.count(countPlan, select.values().toArray());
+			return Page.of(content, pageable, total);
+		});
+	}
+
+	/**
+	 * 类型化分页：语句 {@code resultType} 的解析规则与 {@link #selectList(String, String, MetaClass, Class)}
+	 * 一致，计数仍自动包一层 {@code SELECT COUNT(*) FROM (...)}。
+	 */
+	public <T> Page<T> selectPage(String tableName, String statementId, MetaClass params, Pageable pageable,
+			Class<T> type) {
+		if (pageable == null) {
+			throw new IllegalArgumentException("pageable must not be null");
+		}
+		if (type == null) {
+			throw new IllegalArgumentException("type must not be null");
+		}
+		return withConnection(() -> {
+			MetaTable table = this.registry.require(tableName);
+			SqlTemplate statement = entityStatement(table, statementId);
+			MarkedSql select = tidy(render(table, statement, params));
+			MetaSqlPlan selectPlan = this.plans.plan(table, select);
+			MetaSqlPlan countPlan = this.plans.plan(table, derivedCount(select));
+			List<T> content = this.jdbc.query(selectPlan, select.values().toArray(),
+					mapper(table, statement, type), pageable.limit(), pageable.offset());
 			long total = this.jdbc.count(countPlan, select.values().toArray());
 			return Page.of(content, pageable, total);
 		});
@@ -470,6 +532,19 @@ public final class MetaMapperClient {
 			SqlTemplate s = entityStatement(table, statementId);
 			Bound sql = bind(table, tidy(render(table, s, params)));
 			return this.jdbc.query(sql.plan(), sql.args(), mapper(table, s), limit);
+		});
+	}
+
+	/** 类型化查询：行形状由语句 resultType 决定，调用方用 {@code type} 做一次编译期以外的校验。 */
+	private <T> List<T> query(String tableName, String statementId, MetaClass params, long limit, Class<T> type) {
+		if (limit <= 0) {
+			throw new IllegalArgumentException("limit must be > 0");
+		}
+		return withConnection(() -> {
+			MetaTable table = this.registry.require(tableName);
+			SqlTemplate s = entityStatement(table, statementId);
+			Bound sql = bind(table, tidy(render(table, s, params)));
+			return this.jdbc.query(sql.plan(), sql.args(), mapper(table, s, type), limit);
 		});
 	}
 
@@ -642,8 +717,23 @@ public final class MetaMapperClient {
 		return this.entityRegistry.model(table).mapper();
 	}
 
-	/** 语句带 {@code <resultMap>} 时按映射逐列取值，否则用当前表结构的列读取器。 */
+	/**
+	 * 语句带 {@code resultType} 时按解析出来的行形状读取：
+	 * MetaClass 定义 → 定义驱动的 {@link MetaClassShapeRowMapper}；
+	 * Java 类 → 只能走类型化重载，这里明确报错，避免把 POJO 悄悄塞进 MetaClass。
+	 * 都没声明时才用当前表结构的无反射读取器。
+	 */
 	private RowMapper<MetaClass> mapper(MetaTable table, SqlTemplate statement) {
+		MetaResultTypeResolver.MetaResultShape shape = this.resultTypes.resolve(statement.resultType());
+		if (shape != null) {
+			if (!shape.isMetaClass()) {
+				throw new MetaSqlException("statement '" + statement.id() + "' of table '" + table.name()
+						+ "' declares resultType '" + shape.name() + "' which resolves to Java class "
+						+ shape.javaClass().getName() + "; use selectList/selectOne/selectPage(..., "
+						+ shape.javaClass().getSimpleName() + ".class)");
+			}
+			return new MetaClassShapeRowMapper(shape.requireMetaClass(), statement.resultMappings());
+		}
 		List<ResultMapping> mappings = statement.resultMappings();
 		if (mappings.isEmpty()) {
 			return mapper(table);
@@ -654,6 +744,38 @@ public final class MetaMapperClient {
 			columns.add(MetaMappedRowMapper.Column.of(mapping.column(), propertyName(table, mapping.property())));
 		}
 		return new MetaMappedRowMapper(model.factory(), columns);
+	}
+
+	/**
+	 * 类型化行映射：resultType 的解析规则与 {@link #mapper(MetaTable, SqlTemplate)} 相同，
+	 * 只是调用方声明了期望类型，解析结果必须与它兼容。
+	 */
+	private <T> RowMapper<T> mapper(MetaTable table, SqlTemplate statement, Class<T> type) {
+		MetaResultTypeResolver.MetaResultShape shape = this.resultTypes.resolve(statement.resultType());
+		if (shape == null) {
+			if (!type.isAssignableFrom(MetaClass.class)) {
+				throw new MetaSqlException("statement '" + statement.id() + "' of table '" + table.name()
+						+ "' has no resultType; only MetaClass rows can be returned, not " + type.getName());
+			}
+			RowMapper<MetaClass> meta = mapper(table);
+			return (rs, rowNum) -> type.cast(meta.mapRow(rs, rowNum));
+		}
+		if (shape.isMetaClass()) {
+			if (!type.isAssignableFrom(MetaClass.class)) {
+				throw new MetaSqlException("statement '" + statement.id() + "' of table '" + table.name()
+						+ "' resultType '" + shape.name() + "' resolves to a meta-class, not " + type.getName());
+			}
+			MetaClassShapeRowMapper meta = new MetaClassShapeRowMapper(shape.requireMetaClass(),
+					statement.resultMappings());
+			return (rs, rowNum) -> type.cast(meta.mapRow(rs, rowNum));
+		}
+		Class<?> javaClass = shape.requireJavaClass();
+		if (!type.isAssignableFrom(javaClass)) {
+			throw new MetaSqlException("statement '" + statement.id() + "' of table '" + table.name()
+					+ "' resultType '" + shape.name() + "' resolves to " + javaClass.getName()
+					+ ", which is not assignable to " + type.getName());
+		}
+		return new JavaBeanRowMapper<>(javaClass.asSubclass(type), statement.resultMappings());
 	}
 
 	private static String propertyName(MetaTable table, String property) {

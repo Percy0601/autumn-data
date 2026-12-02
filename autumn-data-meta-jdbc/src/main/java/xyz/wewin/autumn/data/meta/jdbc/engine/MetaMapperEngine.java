@@ -148,8 +148,8 @@ public final class MetaMapperEngine {
 		AutumnJdbc jdbc = new AutumnJdbc(connectionSource, dialect, options.fetchPolicy());
 		MetaDirectories directories = options.directories();
 		String namespace = MetaSqlFileStore.DEFAULT_NAMESPACE;
-		MetaModelStore models = new MetaModelStore(directories.specDirectory(poolName, namespace),
-				options.generateFiles(), options.tableCacheSize());
+		MetaModelStore models = new MetaModelStore(directories, poolName, namespace, options.generateFiles(),
+				options.tableCacheSize(), MetaMapperEngine.class.getClassLoader());
 		MetaTableRegistry registry = new MetaTableRegistry(dataSource, dialect, options.logicDeleteColumns(),
 				models, options.tableCacheSize());
 		// 唯一的语句库：auto/xml（框架生成）+ spec/xml（使用方手写），按 数据源/命名空间/表名 寻址。

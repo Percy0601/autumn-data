@@ -31,7 +31,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  *
  * <p>引擎由 {@code autumn-data-jdbc-spring-boot-starter} 自动装配并装进 {@link MetaMapper} 门面，
  * 使用方只配了数据源（见 {@code src/test/resources/application.properties}）；
- * 工作目录配成 {@code autumn.data.meta.mapper.meta-directory=target/autumn-meta}，
+ * 工作目录配成 {@code autumn.data.meta.mapper.meta-directory=target/autumn-meta,classpath:meta-data}
+ * （显式列出可写根与 classpath 只读根，声明顺序即优先级，约定兜底不再自动追加），
  * 产物落在它的固定子目录里（{@code spec/xml} 使用方手写语句 /
  * {@code auto/xml} 框架生成的默认语句），生成的文件不污染源码目录。</p>
  *

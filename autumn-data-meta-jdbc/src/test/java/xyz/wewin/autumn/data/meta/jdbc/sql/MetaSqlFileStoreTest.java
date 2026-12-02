@@ -84,6 +84,23 @@ class MetaSqlFileStoreTest {
 	}
 
 	@Test
+	void readsTheFirstRootInTheChain() throws IOException {
+		Path second = this.root.resolve("second");
+		write("db", "ns", "form_order", "<select id=\"findRows\">SELECT 'first' AS tag FROM form_order</select>");
+		Path file = MetaDirectories.of(second.toString()).specXmlDirectory("db", "ns").resolve("form_order.xml");
+		Files.createDirectories(file.getParent());
+		Files.writeString(file, "<select id=\"findRows\">SELECT 'second' AS tag FROM form_order</select>",
+				StandardCharsets.UTF_8);
+
+		MetaSqlFileStore store = new MetaSqlFileStore(
+				MetaDirectories.of(this.root + "," + second), getClass().getClassLoader(), 16,
+				new MetaSqlGenerator(new xyz.wewin.autumn.data.common.dialect.DefaultDialect()), false);
+
+		assertThat(store.statement("db", "ns", "form_order", "findRows").render(java.util.Map.of()).sql())
+				.contains("'first'");
+	}
+
+	@Test
 	void readsTheFileAgainAfterItChanges() throws IOException {
 		Path file = write("db", "ns", "form_order", "<select id=\"findRows\">SELECT 1 AS tag FROM form_order</select>");
 		MetaSqlFileStore store = new MetaSqlFileStore(this.root);

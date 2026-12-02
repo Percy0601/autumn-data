@@ -7,6 +7,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -89,20 +90,20 @@ public final class MetaSqlFileStore {
 	// 构造
 	// ------------------------------------------------------------------
 
-	/** 只读磁盘根 + classpath；不生成文件（诊断、纯读取场景）。 */
+	/** 只读 classpath；不生成文件（诊断、纯读取场景）。 */
 	public MetaSqlFileStore(Path rootDirectory) {
-		this(rootDirectory == null ? null : MetaDirectories.of(rootDirectory.toString()),
+		this(rootDirectory == null ? MetaDirectories.classpathOnly() : MetaDirectories.of(rootDirectory.toString()),
 				defaultClassLoader(), MetaCache.DEFAULT_MAXIMUM_SIZE, new MetaSqlGenerator(new DefaultDialect()),
 				false);
 	}
 
 	public MetaSqlFileStore(Path rootDirectory, ClassLoader classLoader, int maximumSize) {
-		this(rootDirectory == null ? null : MetaDirectories.of(rootDirectory.toString()), classLoader, maximumSize,
-				new MetaSqlGenerator(new DefaultDialect()), false);
+		this(rootDirectory == null ? MetaDirectories.classpathOnly() : MetaDirectories.of(rootDirectory.toString()),
+				classLoader, maximumSize, new MetaSqlGenerator(new DefaultDialect()), false);
 	}
 
 	/**
-	 * @param directories   目录约定；{@code null} 表示只读 classpath
+	 * @param directories   读链（{@code null} 表示只读 classpath）；读按根链取第一个命中，写落第一个可写根
 	 * @param classLoader   读 classpath 用；{@code null} 时取线程上下文加载器
 	 * @param maximumSize   各级缓存上限
 	 * @param generator     默认语句生成器（决定方言引号）
@@ -113,7 +114,7 @@ public final class MetaSqlFileStore {
 		if (generator == null) {
 			throw new IllegalArgumentException("generator must not be null");
 		}
-		this.directories = directories;
+		this.directories = directories == null ? MetaDirectories.classpathOnly() : directories;
 		this.classLoader = classLoader == null ? defaultClassLoader() : classLoader;
 		this.generator = generator;
 		this.generateFiles = generateFiles;
@@ -129,7 +130,8 @@ public final class MetaSqlFileStore {
 
 	public static MetaSqlFileStore classpath(ClassLoader classLoader, MetaSqlGenerator generator) {
 		String root = System.getProperty(ROOT_PROPERTY);
-		MetaDirectories dirs = root == null || root.isBlank() ? null : MetaDirectories.of(root.trim());
+		MetaDirectories dirs = root == null || root.isBlank() ? MetaDirectories.classpathOnly()
+				: MetaDirectories.of(root.trim());
 		return new MetaSqlFileStore(dirs, classLoader, MetaCache.DEFAULT_MAXIMUM_SIZE, generator, false);
 	}
 
@@ -232,27 +234,31 @@ public final class MetaSqlFileStore {
 
 	private SqlFile loadAutoFile(String datasource, String namespace, String table, MetaTable meta,
 			String fingerprint) {
-		Path disk = autoTarget(datasource, namespace, table);
-		String content = disk == null ? null : readIfExists(disk);
-		Path stampPath = disk == null ? null : disk;
-		long stamp = disk == null ? -1L : stamp(disk);
-
-		if (content == null) {
-			// 磁盘没有：classpath 有就用它，否则内存生成 / 落盘
-			Source classpath = readClasspath(MetaDirectories.autoXmlResource(datasource, namespace, table));
-			if (classpath.content() != null) {
-				content = classpath.content();
-				stampPath = classpath.stampPath();
-				stamp = classpath.stamp();
+		Source source = locate(autoTargets(datasource, namespace, table), describeAuto(datasource, namespace, table));
+		if (source.content() == null) {
+			// 磁盘没有：按根链逐个找 classpath 资源
+			for (String resource : this.directories.autoXmlResources(datasource, namespace, table)) {
+				Source classpath = readClasspath(resource);
+				if (classpath.content() != null) {
+					source = classpath;
+					break;
+				}
 			}
 		}
+		String content = source.content();
+		Path stampPath = source.stampPath();
+		long stamp = source.stamp();
+		Path writeTarget = autoTarget(datasource, namespace, table);
+		Path writtenPath = null;
+
 		if (meta != null) {
 			if (content == null) {
 				String generated = this.generator.fullDocument(meta, namespace);
-				if (this.generateFiles && disk != null && write(disk, generated)) {
+				if (this.generateFiles && writeTarget != null && write(writeTarget, generated)) {
 					content = generated;
-					stampPath = disk;
-					stamp = stamp(disk);
+					stampPath = writeTarget;
+					stamp = stamp(writeTarget);
+					writtenPath = writeTarget;
 				}
 				else {
 					content = this.generator.statementsDocument(meta);
@@ -261,12 +267,14 @@ public final class MetaSqlFileStore {
 				}
 			}
 			else if (!fingerprint.equals(MetaSqlGenerator.fingerprintOf(content))) {
-				// 指纹过期：整份重写。classpath 资源只读，改写只在内存里生效。
+				// 指纹过期：整份重写。优先写回读到的那份；只读根 / classpath 只能在内存里改写。
 				String generated = this.generator.fullDocument(meta, namespace);
-				if (this.generateFiles && disk != null && write(disk, generated)) {
+				Path writable = writableSource(source, writeTarget);
+				if (this.generateFiles && writable != null && write(writable, generated)) {
 					content = generated;
-					stampPath = disk;
-					stamp = stamp(disk);
+					stampPath = writable;
+					stamp = stamp(writable);
+					writtenPath = writable;
 				}
 				else {
 					content = generated;
@@ -275,7 +283,9 @@ public final class MetaSqlFileStore {
 				}
 			}
 		}
-		String location = disk == null ? describeAuto(datasource, namespace, table) : disk.toString();
+		// 写盘成功后 location 必须是真实落点：ensure() 的返回值会被 Path.of(...) 直接使用，
+		// 而“预期位置”描述串里含 " or " 与 "classpath:"，在 Windows 上不是合法路径。
+		String location = writtenPath != null ? writtenPath.toString() : source.location();
 		// 纯文件视图下没有 auto 文件也没有表结构：空语句集，不能把 null 交给 XML 解析器。
 		Map<String, SqlTemplate> parsed = content == null ? Map.of() : parse(withMapperRoot(content), location);
 		Map<String, SqlTemplate> result = new LinkedHashMap<>(parsed);
@@ -302,22 +312,19 @@ public final class MetaSqlFileStore {
 	}
 
 	private SqlFile loadSpecFile(String datasource, String namespace, String table) {
-		Path disk = specTarget(datasource, namespace, table);
-		String content = disk == null ? null : readIfExists(disk);
-		String location = describeSpec(datasource, namespace, table);
-		Path stampPath = disk;
-		long stamp = disk == null ? -1L : stamp(disk);
-		if (content == null) {
-			Source classpath = readClasspath(MetaDirectories.specXmlResource(datasource, namespace, table));
-			if (classpath.content() != null) {
-				content = classpath.content();
-				location = classpath.location();
-				stampPath = classpath.stampPath();
-				stamp = classpath.stamp();
+		Source source = locate(specTargets(datasource, namespace, table), describeSpec(datasource, namespace, table));
+		if (source.content() == null) {
+			for (String resource : this.directories.specXmlResources(datasource, namespace, table)) {
+				Source classpath = readClasspath(resource);
+				if (classpath.content() != null) {
+					source = classpath;
+					break;
+				}
 			}
 		}
-		Map<String, SqlTemplate> parsed = content == null ? Map.of() : parse(withMapperRoot(content), location);
-		return new SqlFile(location, parsed, stampPath, stamp, null);
+		Map<String, SqlTemplate> parsed = source.content() == null ? Map.of()
+				: parse(withMapperRoot(source.content()), source.location());
+		return new SqlFile(source.location(), parsed, source.stampPath(), source.stamp(), null);
 	}
 
 	private Map<String, SqlTemplate> defaults(MetaTable table) {
@@ -388,23 +395,77 @@ public final class MetaSqlFileStore {
 	// ------------------------------------------------------------------
 
 	private Path autoTarget(String datasource, String namespace, String table) {
-		Path directory = this.directories == null ? null : this.directories.autoXmlDirectory(datasource, namespace);
+		Path directory = this.directories.autoXmlDirectory(datasource, namespace);
 		return directory == null ? null : directory.resolve(safe(table) + ".xml");
 	}
 
 	private Path specTarget(String datasource, String namespace, String table) {
-		Path directory = this.directories == null ? null : this.directories.specXmlDirectory(datasource, namespace);
+		Path directory = this.directories.specXmlDirectory(datasource, namespace);
 		return directory == null ? null : directory.resolve(safe(table) + ".xml");
 	}
 
+	private List<Path> autoTargets(String datasource, String namespace, String table) {
+		return targets(this.directories.autoXmlDirectories(datasource, namespace), table);
+	}
+
+	private List<Path> specTargets(String datasource, String namespace, String table) {
+		return targets(this.directories.specXmlDirectories(datasource, namespace), table);
+	}
+
+	private static List<Path> targets(List<Path> directories, String table) {
+		List<Path> targets = new ArrayList<>(directories.size());
+		for (Path directory : directories) {
+			targets.add(directory.resolve(safe(table) + ".xml"));
+		}
+		return List.copyOf(targets);
+	}
+
 	private String describeAuto(String datasource, String namespace, String table) {
-		String cp = "classpath:" + MetaDirectories.autoXmlResource(datasource, namespace, table);
-		return this.directories == null ? cp : autoTarget(datasource, namespace, table) + " or " + cp;
+		List<String> locations = new ArrayList<>();
+		for (Path target : autoTargets(datasource, namespace, table)) {
+			locations.add(target.toString());
+		}
+		for (String resource : this.directories.autoXmlResources(datasource, namespace, table)) {
+			locations.add("classpath:" + resource);
+		}
+		return String.join(" or ", locations);
 	}
 
 	private String describeSpec(String datasource, String namespace, String table) {
-		String cp = "classpath:" + MetaDirectories.specXmlResource(datasource, namespace, table);
-		return this.directories == null ? cp : specTarget(datasource, namespace, table) + " or " + cp;
+		List<String> locations = new ArrayList<>();
+		for (Path target : specTargets(datasource, namespace, table)) {
+			locations.add(target.toString());
+		}
+		for (String resource : this.directories.specXmlResources(datasource, namespace, table)) {
+			locations.add("classpath:" + resource);
+		}
+		return String.join(" or ", locations);
+	}
+
+	/** 按读链顺序找第一份存在的内容；都找不到时返回“预期位置”描述。 */
+	private static Source locate(List<Path> targets, String description) {
+		for (Path target : targets) {
+			String content = readIfExists(target);
+			if (content != null) {
+				return new Source(content, target.toString(), target, stamp(target));
+			}
+		}
+		return new Source(null, description, null, -1L);
+	}
+
+	/**
+	 * 指纹过期时写回哪份：读到的那份可写就原地重写；classpath 资源不写，改落磁盘写点；
+	 * 只读磁盘根不写（写了也会被同一份旧文件挡住，只能在内存里改写）。
+	 */
+	private static Path writableSource(Source source, Path writeTarget) {
+		if (source.classpath()) {
+			return writeTarget;
+		}
+		Path path = source.stampPath();
+		if (path != null && Files.isRegularFile(path) && Files.isWritable(path)) {
+			return path;
+		}
+		return null;
 	}
 
 	private Source readClasspath(String resource) {
@@ -546,6 +607,11 @@ public final class MetaSqlFileStore {
 
 	/** 一次文件读取的结果：内容、来源描述、判活用的磁盘文件与时间戳。 */
 	private record Source(String content, String location, Path stampPath, long stamp) {
+
+		/** classpath 资源（包括从 jar / target/classes 解析出的文件）不原地重写。 */
+		boolean classpath() {
+			return this.location != null && this.location.startsWith("classpath:");
+		}
 	}
 
 	/** 一份文件解析后的结果；{@link #stale()} 决定下次访问要不要重读。 */

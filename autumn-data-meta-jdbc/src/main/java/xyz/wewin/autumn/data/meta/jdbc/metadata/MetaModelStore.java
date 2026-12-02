@@ -1,6 +1,8 @@
 package xyz.wewin.autumn.data.meta.jdbc.metadata;
 
 import java.io.IOException;
+import java.io.InputStream;
+import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -10,6 +12,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -22,13 +25,24 @@ import xyz.wewin.autumn.data.common.meta.MetaType;
 import xyz.wewin.autumn.data.meta.jdbc.MetaSqlException;
 import xyz.wewin.autumn.data.meta.jdbc.support.MetaCache;
 import xyz.wewin.autumn.data.meta.jdbc.support.MetaCaches;
+import xyz.wewin.autumn.data.meta.jdbc.support.MetaClassNames;
+import xyz.wewin.autumn.data.meta.jdbc.support.MetaDirectories;
 
 /**
- * 实体定义仓库：{@code {根}/{ds}-default/{ns}-default/spec/{表名}.json}。
+ * 实体定义仓库：{@code {根}/{ds}-default/{ns}-default/spec/...}。
  *
  * <p>数据库元数据是事实，这份 JSON 是使用方对事实的<b>解释</b>：列的 Java 类型、谁是主键、
  * 哪个是逻辑删除列、投影顺序都可以在这里定下来而不用改表。合并规则是
  * <b>定义里出现的字段以定义为准，定义里没写的字段用库补齐</b>。</p>
+ *
+ * <h2>两种寻址方式</h2>
+ * <ul>
+ *   <li><b>按表</b>：{@code spec/{namespace}/{表名}.json} 优先，兼容旧的 {@code spec/{表名}.json}；
+ *       这个文件同时承担“类定义 + 表结构解释”两个职责，由 {@link #apply(MetaTable)} 合并。</li>
+ *   <li><b>按全称</b>：MetaClass 全称 = {@code namespace + "." + name}（如 {@code PUBLIC.DEMO_ORDER}），
+ *       文件路径按标准 Java 包的约定把点换成目录：{@code spec/PUBLIC/DEMO_ORDER.json}；
+ *       同时兼容同目录下不带包路径的 {@code spec/DEMO_ORDER.json}。</li>
+ * </ul>
  *
  * <p>文件由使用方维护，框架<b>只在缺失时按库结构生成一份模板</b>、之后永不重写；
  * 定义里的列在库里不存在时丢弃并告警。解析结果按「文件 + 修改时间 + 大小」进有界 LRU，
@@ -40,44 +54,101 @@ public final class MetaModelStore {
 
 	private static final String SUFFIX = ".json";
 
-	private final Path directory;
+	/** 实体定义目录（读链，按优先级）。 */
+	private final List<Path> readDirectories;
+
+	/** classpath 上的实体定义根（{@code .../spec}，按优先级）。 */
+	private final List<String> classpathPrefixes;
+
+	/** 生成模板的落点：第一个可写目录根的 spec。 */
+	private final Path writeDirectory;
 
 	private final boolean generateFiles;
+
+	private final ClassLoader classLoader;
 
 	private final MetaCache<String, Map<String, Object>> definitions;
 
 	/**
+	 * 单目录兼容构造：只读 / 只写这一个 spec 目录，不叠加 classpath。
+	 *
 	 * @param directory     定义目录（{@code .../{ns}-default/spec}）；{@code null} 表示不读不写
 	 * @param generateFiles 目录里没有该表定义时是否按库结构生成一份模板
 	 * @param maximumSize   定义条目上限
 	 */
 	public MetaModelStore(Path directory, boolean generateFiles, int maximumSize) {
-		this.directory = directory;
+		this(directory == null ? List.of() : List.of(directory), List.of(), directory, generateFiles, maximumSize,
+				defaultClassLoader());
+	}
+
+	/**
+	 * 读链构造：按 {@link MetaDirectories} 的根顺序读定义，写落第一个可写根。
+	 *
+	 * @param directories   读链
+	 * @param datasource    数据源段
+	 * @param namespace     命名空间段
+	 * @param generateFiles 缺失时是否生成模板
+	 * @param maximumSize   定义条目上限
+	 * @param classLoader   读 classpath 定义用；{@code null} 时取线程上下文加载器
+	 */
+	public MetaModelStore(MetaDirectories directories, String datasource, String namespace, boolean generateFiles,
+			int maximumSize, ClassLoader classLoader) {
+		this(directories == null ? List.of() : directories.specDirectories(datasource, namespace),
+				directories == null ? List.of() : directories.specClasspathPrefixes(datasource, namespace),
+				directories == null ? null : directories.specDirectory(datasource, namespace), generateFiles,
+				maximumSize, classLoader);
+	}
+
+	private MetaModelStore(List<Path> readDirectories, List<String> classpathPrefixes, Path writeDirectory,
+			boolean generateFiles, int maximumSize, ClassLoader classLoader) {
+		this.readDirectories = List.copyOf(readDirectories);
+		this.classpathPrefixes = List.copyOf(classpathPrefixes);
+		this.writeDirectory = writeDirectory;
 		this.generateFiles = generateFiles;
+		this.classLoader = classLoader == null ? defaultClassLoader() : classLoader;
 		this.definitions = MetaCaches.lru(maximumSize);
 	}
 
 	/** 纯内存：没有定义文件，表结构完全以数据库为准。 */
 	public static MetaModelStore none() {
-		return new MetaModelStore(null, false, 16);
+		return new MetaModelStore(List.of(), List.of(), null, false, 16, defaultClassLoader());
 	}
 
 	/** 把库结构快照与该表的定义合并成最终快照。 */
 	public MetaTable apply(MetaTable fromDatabase) {
-		Path file = file(fromDatabase.name());
-		if (file == null) {
-			return fromDatabase;
+		Located located = locateForTable(fromDatabase.name(), fromDatabase.schema());
+		if (located == null) {
+			Path generated = generateTemplate(fromDatabase);
+			if (generated == null) {
+				return fromDatabase;
+			}
+			located = locate(generated, normalize(fromDatabase.name()) + '@' + generated);
 		}
-		if (!Files.isRegularFile(file) && !generate(file, fromDatabase)) {
-			return fromDatabase;
+		return located == null || located.definition() == null ? fromDatabase
+				: merged(fromDatabase, located.definition());
+	}
+
+	/**
+	 * 按 MetaClass 全称取一份独立定义（不依赖数据库、不合并表结构）。
+	 *
+	 * <p>解析顺序：包路径文件 {@code spec/<包路径>/<类名>.json} → 兼容旧布局
+	 * {@code spec/<类名>.json}。找不到返回 {@link Optional#empty()}，由调用方决定回退到 Java 类还是报错。</p>
+	 */
+	public Optional<MetaClass> definition(String fullyQualifiedName) {
+		MetaClassNames.Fqn fqn = MetaClassNames.parse(fullyQualifiedName);
+		Located located = locateDefinition(fqn);
+		if (located == null || located.definition() == null) {
+			return Optional.empty();
 		}
-		Map<String, Object> definition = read(file);
-		return definition == null ? fromDatabase : merged(fromDatabase, definition);
+		return Optional.of(metaClassOf(fqn, located.definition(),
+				located.file() == null ? "classpath" : located.file().toString()));
 	}
 
 	/** 丢掉解析结果（定义文件本身不会被重写）。 */
 	public void refresh(String tableName) {
-		this.definitions.invalidateIf(key -> key.startsWith(normalize(tableName) + '@'));
+		String marker = normalize(tableName) + SUFFIX;
+		this.definitions.invalidateIf(key -> key.startsWith("table:" + normalize(tableName) + '@')
+				|| key.toLowerCase(Locale.ROOT).contains("/" + marker));
 	}
 
 	public void refreshAll() {
@@ -88,13 +159,118 @@ public final class MetaModelStore {
 		return this.definitions.estimatedSize();
 	}
 
-	/** 该表的定义文件路径；纯内存模式返回 {@code null}。 */
+	/** 该表的定义文件路径（规范布局，写点）；纯内存模式返回 {@code null}。 */
 	public Path file(String tableName) {
-		return this.directory == null ? null : this.directory.resolve(safe(tableName) + SUFFIX);
+		return this.writeDirectory == null ? null
+				: this.writeDirectory.resolve(MetaDirectories.safeFileName(tableName) + SUFFIX);
 	}
 
-	private static String safe(String name) {
-		return name.replaceAll("[^A-Za-z0-9_.-]", "_").replace("..", "_");
+	// ------------------------------------------------------------------
+	// 定义寻址：按表 / 按全称
+	// ------------------------------------------------------------------
+
+	private Located locateForTable(String tableName, String namespace) {
+		List<Candidate> candidates = new ArrayList<>();
+		String table = MetaDirectories.safeFileName(tableName);
+		for (Path directory : this.readDirectories) {
+			if (namespace != null && !namespace.isBlank()) {
+				candidates.add(new Candidate(directory.resolve(MetaClassNames.pathPrefix(namespace))
+						.resolve(table + SUFFIX), null));
+			}
+			candidates.add(new Candidate(directory.resolve(table + SUFFIX), null));
+		}
+		for (String prefix : this.classpathPrefixes) {
+			if (namespace != null && !namespace.isBlank()) {
+				candidates.add(new Candidate(null, prefix + "/" + MetaClassNames.pathPrefix(namespace) + "/"
+						+ table + SUFFIX));
+			}
+			candidates.add(new Candidate(null, prefix + "/" + table + SUFFIX));
+		}
+		return first(candidates, normalize(tableName), null);
+	}
+
+	private Located locateDefinition(MetaClassNames.Fqn fqn) {
+		List<Candidate> candidates = new ArrayList<>();
+		String path = MetaClassNames.path(fqn, SUFFIX);
+		String legacy = MetaDirectories.safeFileName(fqn.simpleName()) + SUFFIX;
+		for (Path directory : this.readDirectories) {
+			candidates.add(new Candidate(directory.resolve(path), null));
+			candidates.add(new Candidate(directory.resolve(legacy), null));
+		}
+		for (String prefix : this.classpathPrefixes) {
+			candidates.add(new Candidate(null, prefix + "/" + path));
+			candidates.add(new Candidate(null, prefix + "/" + legacy));
+		}
+		// 旧布局只按文件名找，必须再核对文件里声明的全称：同名但不同包的类不能被误认。
+		return first(candidates, "fqn:" + fqn.value(), definition -> declaredFqn(definition, fqn)
+				.equalsIgnoreCase(fqn.value()));
+	}
+
+	private Located first(List<Candidate> candidates, String cachePrefix,
+			java.util.function.Predicate<Map<String, Object>> filter) {
+		for (Candidate candidate : candidates) {
+			if (candidate.file() != null) {
+				if (!Files.isRegularFile(candidate.file())) {
+					continue;
+				}
+				String key = cachePrefix + '@' + candidate.file() + '@' + stamp(candidate.file());
+				Map<String, Object> definition = read(candidate.file(), key);
+				if (definition != null && (filter == null || filter.test(definition))) {
+					return new Located(candidate.file(), definition);
+				}
+			}
+			else if (candidate.resource() != null) {
+				URL url = this.classLoader.getResource(candidate.resource());
+				if (url == null) {
+					continue;
+				}
+				String key = cachePrefix + "@classpath:" + candidate.resource();
+				Map<String, Object> definition = readResource(url, candidate.resource(), key);
+				if (definition != null && (filter == null || filter.test(definition))) {
+					return new Located(null, definition);
+				}
+			}
+		}
+		return null;
+	}
+
+	/** 文件里声明的全称；没写 name / namespace 时用路径反推。 */
+	private static String declaredFqn(Map<String, Object> definition, MetaClassNames.Fqn fqn) {
+		String name = text(definition.get("name"));
+		String namespace = text(definition.get("namespace"));
+		return MetaClassNames.join(namespace == null || namespace.isBlank() ? fqn.packageName() : namespace,
+				name == null || name.isBlank() ? fqn.simpleName() : name);
+	}
+
+	private Located locate(Path file, String key) {
+		if (file == null || !Files.isRegularFile(file)) {
+			return null;
+		}
+		Map<String, Object> definition = read(file, key);
+		return definition == null ? null : new Located(file, definition);
+	}
+
+	/** 生成一份定义模板：规范布局 {@code spec/{namespace}/{表名}.json}；已存在就不动。 */
+	private Path generateTemplate(MetaTable fromDatabase) {
+		if (!this.generateFiles || this.writeDirectory == null) {
+			return null;
+		}
+		Path file = this.writeDirectory
+				.resolve(MetaClassNames.pathPrefix(fromDatabase.schema()))
+				.resolve(MetaDirectories.safeFileName(fromDatabase.name()) + SUFFIX);
+		if (Files.isRegularFile(file)) {
+			return file;
+		}
+		try {
+			Files.createDirectories(file.getParent());
+			Files.writeString(file, toJson(fromDatabase), StandardCharsets.UTF_8);
+			return file;
+		}
+		catch (IOException ex) {
+			LOG.log(Level.WARNING, "failed to write entity definition ''{0}''; using database metadata only",
+					new Object[] { file, ex });
+			return null;
+		}
 	}
 
 	// ------------------------------------------------------------------
@@ -132,7 +308,7 @@ public final class MetaModelStore {
 		// namespace / metaType 按定义覆盖；comment 是给使用方看的说明，框架忽略。
 		String declaredName = text(definition.get("name"));
 		if (declaredName != null && !normalize(declaredName).equals(normalize(fromDatabase.name()))) {
-			LOG.log(Level.WARNING, "entity definition name ''{0}'' differs from table ''{1}''; table name wins",
+			LOG.log(Level.WARNING, "entity definition name ''{0}'' differs from table ''{1}'; table name wins",
 					new Object[] { declaredName, fromDatabase.name() });
 		}
 		metaClass.setName(fromDatabase.name());
@@ -141,6 +317,47 @@ public final class MetaModelStore {
 		metaClass.setMetaType(metaType(definition));
 		metaClass.setProperties(merged);
 		return new MetaTable(metaClass, logicDeleteColumn(definition, merged, fromDatabase.logicDeleteColumn()));
+	}
+
+	/** 独立定义 → 可用的 MetaClass：属性按 JSON 声明完整建出来，不等数据库补齐。 */
+	private static MetaClass metaClassOf(MetaClassNames.Fqn fqn, Map<String, Object> definition, String location) {
+		MetaClass metaClass = new MetaClass();
+		String declaredName = text(definition.get("name"));
+		String declaredNamespace = text(definition.get("namespace"));
+		metaClass.setName(declaredName == null || declaredName.isBlank() ? fqn.simpleName() : declaredName);
+		metaClass.setNamespace(declaredNamespace == null || declaredNamespace.isBlank() ? fqn.packageName()
+				: declaredNamespace);
+		metaClass.setMetaType(metaType(definition));
+		metaClass.setProperties(properties(definition));
+		String declared = MetaClassNames.join(metaClass.getNamespace(), metaClass.getName());
+		if (!declared.equalsIgnoreCase(fqn.value())) {
+			LOG.log(Level.WARNING, "meta-class definition ''{0}'' declares ''{1}', which does not match its "
+					+ "file path; the declaration is used", new Object[] { location, declared });
+		}
+		return metaClass;
+	}
+
+	private static List<MetaProperty> properties(Map<String, Object> definition) {
+		List<MetaProperty> properties = new ArrayList<>();
+		for (Map<String, Object> declared : declaredProperties(definition)) {
+			String name = text(declared.get("name"));
+			if (name == null || name.isBlank()) {
+				LOG.log(Level.WARNING, "meta-class definition declares a property without a name; ignored");
+				continue;
+			}
+			MetaProperty property = new MetaProperty();
+			property.setName(name);
+			property.setType(text(declared.get("type")));
+			property.setTypeName(text(declared.get("typeName")));
+			property.setJdbcType(number(declared.get("jdbcType"), java.sql.Types.VARCHAR));
+			property.setSqlTypeName(text(declared.get("sqlTypeName")));
+			property.setNullable(!Boolean.FALSE.equals(declared.get("nullable")));
+			property.setPrimaryKey(Boolean.TRUE.equals(declared.get("primaryKey")));
+			property.setAutoIncrement(Boolean.TRUE.equals(declared.get("autoIncrement")));
+			property.setDefaultValue(text(declared.get("defaultValue")));
+			properties.add(property);
+		}
+		return properties;
 	}
 
 	private static MetaType metaType(Map<String, Object> definition) {
@@ -152,7 +369,7 @@ public final class MetaModelStore {
 			return MetaType.of(declared);
 		}
 		catch (IllegalArgumentException ex) {
-			LOG.log(Level.WARNING, "entity definition has unknown metaType ''{0}''; ENTITY is used", declared);
+			LOG.log(Level.WARNING, "entity definition has unknown metaType ''{0}'; ENTITY is used", declared);
 			return MetaType.META_TYPE_ENTITY;
 		}
 	}
@@ -240,43 +457,43 @@ public final class MetaModelStore {
 	// 读写
 	// ------------------------------------------------------------------
 
-	/** 生成一份定义模板；已存在就不动。 */
-	private boolean generate(Path file, MetaTable fromDatabase) {
-		if (!this.generateFiles) {
-			return false;
-		}
-		try {
-			Files.createDirectories(file.getParent());
-			Files.writeString(file, toJson(fromDatabase), StandardCharsets.UTF_8);
-			return true;
-		}
-		catch (IOException ex) {
-			LOG.log(Level.WARNING, "failed to write entity definition ''{0}''; using database metadata only",
-					new Object[] { file, ex });
-			return false;
-		}
+	private Map<String, Object> read(Path file, String key) {
+		return this.definitions.get(key, ignored -> parse(readString(file), file.toString()));
 	}
 
-	private Map<String, Object> read(Path file) {
-		String key = normalize(file.getFileName().toString()) + '@' + stamp(file);
-		return this.definitions.get(key, ignored -> parse(file));
+	private Map<String, Object> readResource(URL url, String resource, String key) {
+		return this.definitions.get(key, ignored -> parse(readString(url, resource), "classpath:" + resource));
 	}
 
-	private static Map<String, Object> parse(Path file) {
-		String content;
-		try {
-			content = Files.readString(file, StandardCharsets.UTF_8);
-		}
-		catch (IOException ex) {
-			throw new MetaSqlException("failed to read entity definition '" + file + "'", ex);
+	private static Map<String, Object> parse(String content, String location) {
+		if (content == null) {
+			return null;
 		}
 		Object parsed = Configuration.defaultConfiguration().jsonProvider().parse(content);
 		if (!(parsed instanceof Map)) {
-			throw new MetaSqlException("entity definition '" + file + "' must be a JSON object");
+			throw new MetaSqlException("entity definition '" + location + "' must be a JSON object");
 		}
 		@SuppressWarnings("unchecked")
 		Map<String, Object> definition = (Map<String, Object>) parsed;
 		return definition;
+	}
+
+	private static String readString(Path file) {
+		try {
+			return Files.readString(file, StandardCharsets.UTF_8);
+		}
+		catch (IOException ex) {
+			throw new MetaSqlException("failed to read entity definition '" + file + "'", ex);
+		}
+	}
+
+	private static String readString(URL url, String resource) {
+		try (InputStream input = url.openStream()) {
+			return new String(input.readAllBytes(), StandardCharsets.UTF_8);
+		}
+		catch (IOException ex) {
+			throw new MetaSqlException("failed to read entity definition 'classpath:" + resource + "'", ex);
+		}
 	}
 
 	private static String stamp(Path file) {
@@ -357,7 +574,22 @@ public final class MetaModelStore {
 		return out.append('"').toString();
 	}
 
+	// ------------------------------------------------------------------
+	// 内部
+	// ------------------------------------------------------------------
+
+	private record Candidate(Path file, String resource) {
+	}
+
+	private record Located(Path file, Map<String, Object> definition) {
+	}
+
+	private static ClassLoader defaultClassLoader() {
+		ClassLoader loader = Thread.currentThread().getContextClassLoader();
+		return loader == null ? MetaModelStore.class.getClassLoader() : loader;
+	}
+
 	private static String normalize(String name) {
-		return name.toLowerCase(Locale.ROOT);
+		return name == null ? "" : name.toLowerCase(Locale.ROOT);
 	}
 }

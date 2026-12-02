@@ -83,6 +83,13 @@ public final class MetaTableRegistry {
 		this.overrides = MetaCaches.lru(maximumSize);
 	}
 
+	/**
+	 * 实体定义仓库：resultType 按 MetaClass 全称解析时复用同一份定义与缓存。
+	 */
+	public MetaModelStore definitions() {
+		return this.models;
+	}
+
 	/** 取表描述；首次访问从数据库元数据加载，再套用该表的实体定义。 */
 	public MetaTable require(String tableName) {
 		if (tableName == null || tableName.isBlank()) {

@@ -30,9 +30,13 @@ public class AutumnDataMetaMapperProperties {
 			Set.of("deleted_flag", "del_flag", "is_deleted"));
 
 	/**
-	 * 动态层工作根目录；其下按 {@code {数据源}-default/{命名空间}-default/{spec,auto}} 分层：
+	 * 动态层工作根配置；其下按 {@code {数据源}-default/{命名空间}-default/{spec,auto}} 分层：
 	 * {@code spec/} 放实体定义 JSON 与手写语句 XML（使用方资产，框架只读），
-	 * {@code auto/xml} 放框架生成的默认语句。空串表示纯内存模式。
+	 * {@code auto/xml} 放框架生成的默认语句。支持逗号 / 分号分隔多根与 {@code classpath:} 前缀。
+	 * 约定优于配置：值为默认 {@code meta-data} 时走
+	 * 「/opt/meta-data > 工程内 meta-data > classpath」约定链；显式配了根列表就完全按声明顺序，
+	 * 不再追加约定项（自定义优先，且不会被 /opt 压过）；写入落第一个可写根，/opt 可写时同样可写。
+	 * 空串表示纯内存模式。
 	 */
 	private String metaDirectory = "meta-data";
 

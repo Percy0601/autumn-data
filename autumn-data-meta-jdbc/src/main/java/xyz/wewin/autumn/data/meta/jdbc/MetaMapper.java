@@ -179,8 +179,21 @@ public final class MetaMapper {
 		return defaultClient().selectList(tableName, statementId, params);
 	}
 
+	/**
+	 * 类型化列表：语句 {@code resultType} 必须是全称（MetaClass 或 Java 类），
+	 * 解析规则与 {@link MetaMapperClient} 一致。
+	 */
+	public static <T> List<T> selectList(String tableName, String statementId, MetaClass params, Class<T> type) {
+		return defaultClient().selectList(tableName, statementId, params, type);
+	}
+
 	public static Optional<MetaClass> selectOne(String tableName, String statementId, MetaClass params) {
 		return defaultClient().selectOne(tableName, statementId, params);
+	}
+
+	/** 类型化单行：{@code resultType} 决定返回的是 MetaClass 还是 Java 实例。 */
+	public static <T> Optional<T> selectOne(String tableName, String statementId, MetaClass params, Class<T> type) {
+		return defaultClient().selectOne(tableName, statementId, params, type);
 	}
 
 	/** 执行返回单个数字的 {@code <select>}（{@code COUNT(*)} 之类）。 */
@@ -192,6 +205,12 @@ public final class MetaMapper {
 	public static Page<MetaClass> selectPage(String tableName, String statementId, MetaClass params,
 			Pageable pageable) {
 		return defaultClient().selectPage(tableName, statementId, params, pageable);
+	}
+
+	/** 类型化分页：{@code resultType} 的解析规则同 {@link #selectList(String, String, MetaClass, Class)}。 */
+	public static <T> Page<T> selectPage(String tableName, String statementId, MetaClass params, Pageable pageable,
+			Class<T> type) {
+		return defaultClient().selectPage(tableName, statementId, params, pageable, type);
 	}
 
 	/** 执行 {@code <insert>}/{@code <update>}/{@code <delete>} 语句，返回影响行数。 */
