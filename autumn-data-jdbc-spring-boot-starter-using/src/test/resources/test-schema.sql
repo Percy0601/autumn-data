@@ -5,3 +5,12 @@ CREATE TABLE IF NOT EXISTS demo_order (
     order_no  VARCHAR(64) NOT NULL,
     amount    DECIMAL(12, 2)
 );
+
+-- MetaDataController.findById 演示用的表：覆盖各类型化 getter
+CREATE TABLE IF NOT EXISTS meta_student (
+    id         BIGINT AUTO_INCREMENT PRIMARY KEY,
+    name       VARCHAR(64) NOT NULL,
+    amount     DECIMAL(12, 2),
+    qty        INT,
+    created_at TIMESTAMP
+);

@@ -11,18 +11,30 @@
 
 ## 目录约定
 
+**单数据源是主路径**：数据源与命名空间都是 `default`（默认作用域）时，文件直接落在根下，不套任何
+`-default` 目录。绝大多数应用只需这一层：
+
 ```
 {root}/
-  {数据源}-default/{命名空间}-default/
-    spec/
-      {namespace}/{表名}.json  实体类定义（规范布局：namespace 与类名分开，等价于包路径）
-      {表名}.json             旧布局，仍兼容读取（仅当文件里声明的全称与请求一致）
-      xml/{表名}.xml           手写 SQL（使用方资产；框架只读、绝不覆盖）
-      vo/                      使用方自建 VO 的约定位置（框架不读写）
-    auto/
-      xml/{表名}.xml           七条默认 SQL（框架资产；结构指纹变化整份重写）
-      entity/                  保留目录，统一 MetaClass 后不再生成实体源码
+  spec/
+    {namespace}/{表名}.json  实体类定义（规范布局：namespace 与类名分开，等价于包路径）
+    {表名}.json             兼容布局
+    xml/{表名}.xml           手写 SQL（使用方资产；框架只读、绝不覆盖）
+    vo/                      使用方自建 VO 的约定位置（框架不读写）
+  auto/
+    xml/{表名}.xml           七条默认 SQL（框架资产；结构指纹变化整份重写）
+    entity/                  保留目录，统一 MetaClass 后不再生成实体源码
 ```
+
+**多数据源 / 业务划分是退路**：数据源或命名空间非 `default` 时才分层，目录带 `-default` 后缀
+（`default` → `default-default`，已带不重复加）：
+
+```
+{root}/{数据源}-default/{命名空间}-default/{spec,auto}/...
+```
+
+默认作用域的**读链同时兼容旧的两级布局** `{root}/default-default/default-default/...`：升级前落盘的
+spec / auto 文件仍读得到，但不再写入旧位置。
 
 - `root` 是一条**读链**，遵循**约定优于配置**：不配置（配置值就是默认的 `meta-data`）时走约定链
   **`/opt/meta-data` > 工程内 `meta-data` > classpath**（classpath 永远最后、只读）；
@@ -33,12 +45,12 @@
   `classpath:meta-data`；**声明顺序即优先级**；空串表示纯内存（不读盘、不读 classpath、不写盘）。
 - `MetaDirectories.of(...)` 与 `resolve(...)` 完全等价，所有入口共用同一条读链（不再有严格模式）。
 - 系统目录位置可用 `-Dautumn.data.meta.system-root=/path` 覆盖（测试 / 非常规部署用）。
-- 默认 classpath 资源根是 `meta-data`；手写语句从
-  `classpath:meta-data/{数据源}-default/{命名空间}-default/spec/xml/{表名}.xml` 读取。
-- 数据源 / 命名空间目录固定带 `-default` 后缀（`default` → `default-default`），已带的不会重复加。
+- 默认 classpath 资源根是 `meta-data`；默认作用域手写语句从 `classpath:meta-data/spec/xml/{表名}.xml`
+  读取（并兼容 `classpath:meta-data/default-default/default-default/spec/xml/{表名}.xml`），非默认作用域
+  从 `classpath:meta-data/{数据源}-default/{命名空间}-default/spec/xml/{表名}.xml` 读取。
 - `spec` 归使用方，`auto` 归框架；**SQL 同 id 时 spec 覆盖 auto**，因此可以换掉任何一条默认语句。
 - `MetaMapper.of(池, 命名空间)` 把两层边界固定在客户端句柄上；`of("tenant-a", "erp")` 对应
-  `{root}/tenant-a-default/erp-default/`。
+  `{root}/tenant-a-default/erp-default/`。单数据源无需调用它，静态门面默认走 `default`。
 
 ## 实体：一份 JSON 就是一个类定义
 
@@ -180,8 +192,9 @@ SQL 方言与静态线完全共用 `autumn-data-common` 的 XML AST：`#{}` 解�
 ## API
 
 ```java
-// 启动 / 绑定
-MetaMapper.install(MetaMapperEngine.forDataSource("default", dataSource));
+// 启动：单数据源一行装配，不必给池起名（Spring Boot 下由 starter 自动完成，无需手动 install）
+MetaMapper.install(dataSource);
+// 多数据源退路：MetaMapper.install(MetaMapperEngine.forDataSource("primary", dataSource));
 MetaMapperClient client = MetaMapper.of("tenant-a", "erp");   // 池 + 命名空间
 
 // 查询：返回通用 MetaClass
@@ -235,7 +248,7 @@ MetaClass rebuilt = client.reload("form_order");     // 清完立即回读元数
 
 ## 有界缓存
 
-统一走 `MetaCache` 接口（API 对齐 Caffeine），实现 `LruMetaCache`，工厂 `MetaCaches`，JDK-only：
+统一走 `MetaCache` 接口（API 对齐 Caffeine），实现 `MetaLruCache`，工厂 `MetaCaches`，JDK-only：
 
 | 缓存 | key | 上限配置 |
 | --- | --- | --- |

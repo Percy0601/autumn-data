@@ -19,7 +19,7 @@ import java.util.function.Predicate;
  * 这里把顺序与淘汰收进同一把锁，语义简单且可验证；加载函数（读数据库元数据、读 JSON 定义、
  * 解析 XML）在锁外执行，慢操作不会阻塞其它表的缓存读。</p>
  */
-final class LruMetaCache<K, V> implements MetaCache<K, V> {
+final class MetaLruCache<K, V> implements MetaCache<K, V> {
 
 	private final int maximumSize;
 
@@ -35,7 +35,7 @@ final class LruMetaCache<K, V> implements MetaCache<K, V> {
 	 */
 	private final Map<K, Load<V>> pendingLoads = new HashMap<>();
 
-	LruMetaCache(int maximumSize) {
+	MetaLruCache(int maximumSize) {
 		if (maximumSize <= 0) {
 			throw new IllegalArgumentException("maximumSize must be > 0 but was " + maximumSize);
 		}
@@ -43,7 +43,7 @@ final class LruMetaCache<K, V> implements MetaCache<K, V> {
 		this.entries = new LinkedHashMap<>(Math.min(maximumSize, 1024), 0.75f, true) {
 			@Override
 			protected boolean removeEldestEntry(Map.Entry<K, V> eldest) {
-				return size() > LruMetaCache.this.maximumSize;
+				return size() > MetaLruCache.this.maximumSize;
 			}
 		};
 	}

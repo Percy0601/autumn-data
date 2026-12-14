@@ -8,3 +8,10 @@ INSERT INTO demo_order (id, user_id, order_no, amount) VALUES (3, 2, 'SO-1003', 
 
 -- 固定主键已占用 1~3，自增序列从 100 起，避免生成键与种子数据冲突
 ALTER TABLE demo_order ALTER COLUMN id RESTART WITH 100;
+
+-- meta_student 种子：MetaDataController.findById 直接读
+DELETE FROM meta_student;
+INSERT INTO meta_student (id, name, amount, qty, created_at) VALUES
+    (1, '张三', 88.50, 3, CURRENT_TIMESTAMP),
+    (2, '李四', 92.00, 4, CURRENT_TIMESTAMP);
+ALTER TABLE meta_student ALTER COLUMN id RESTART WITH 100;

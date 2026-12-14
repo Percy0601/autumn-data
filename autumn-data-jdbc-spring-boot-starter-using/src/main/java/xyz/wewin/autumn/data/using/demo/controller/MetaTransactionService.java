@@ -1,18 +1,12 @@
 package xyz.wewin.autumn.data.using.demo.controller;
 
-import java.math.BigDecimal;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
 import org.springframework.jdbc.core.JdbcOperations;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.TransactionDefinition;
-import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
-import org.springframework.transaction.support.TransactionTemplate;
 
-import xyz.wewin.autumn.data.common.meta.MetaClass;
 import xyz.wewin.autumn.data.meta.jdbc.MetaMapper;
 
 /**
@@ -39,70 +33,6 @@ public class MetaTransactionService {
 	public MetaTransactionService(JdbcOperations jdbc, PlatformTransactionManager transactionManager) {
 		this.jdbc = jdbc;
 		this.transactionManager = transactionManager;
-	}
-
-	/**
-	 * 声明式事务提交：动态层写一行 → JdbcTemplate 改同一行 → 事务内再用动态层读回来。
-	 * {@code remarkInTx} 只有两侧共用同一连接时才会是非 null。
-	 */
-	@Transactional
-	public Map<String, Object> commitMixed(String formNo) {
-		MetaClass saved = insert(formNo, "tx-commit");
-		int jdbcUpdated = this.jdbc.update("UPDATE " + MetaDataController.TABLE + " SET remark = ? WHERE id = ?",
-				"tx-mixed", saved.get("id"));
-		MetaClass inTx = MetaMapper.findById(MetaDataController.TABLE, saved.get("id")).orElseThrow();
-		Map<String, Object> out = linked("txActive", TransactionSynchronizationManager.isActualTransactionActive(),
-				"id", saved.get("id"), "jdbcUpdated", jdbcUpdated,
-				"remarkInTx", inTx.getString("remark"), "title", inTx.getString("title"));
-		return out;
-	}
-
-	/** RuntimeException：Spring 默认回滚。 */
-	@Transactional
-	public void rollbackOnRuntimeException(String formNo) {
-		insert(formNo, "tx-rollback-runtime");
-		throw new IllegalStateException("demo rollback: " + formNo);
-	}
-
-	/** 受检异常：Spring 默认不回滚，显式 rollbackFor 才回滚。 */
-	@Transactional(rollbackFor = Exception.class)
-	public void rollbackOnCheckedException(String formNo) throws Exception {
-		insert(formNo, "tx-rollback-checked");
-		throw new Exception("demo checked rollback: " + formNo);
-	}
-
-	/**
-	 * 编程式事务：不依赖 AOP 代理，验证动态层也能直接加入 {@link TransactionTemplate} 的事务。
-	 */
-	public Map<String, Object> programmaticRollback(String formNo) {
-		TransactionTemplate template = new TransactionTemplate(this.transactionManager);
-		template.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRED);
-		try {
-			template.executeWithoutResult(status -> {
-				insert(formNo, "tx-rollback-programmatic");
-				throw new IllegalStateException("demo programmatic rollback: " + formNo);
-			});
-		}
-		catch (IllegalStateException expected) {
-			return linked("rolledBack", true, "reason", expected.getMessage(), "rows", countByFormNo(formNo));
-		}
-		return linked("rolledBack", false, "reason", "no exception was thrown", "rows", countByFormNo(formNo));
-	}
-
-	/** 硬查物理行：绕开 MetaMapper 的逻辑删除过滤，回滚验证必须看真实行数。 */
-	public long countByFormNo(String formNo) {
-		Long count = this.jdbc.queryForObject("SELECT COUNT(*) FROM " + MetaDataController.TABLE
-				+ " WHERE form_no = ?", Long.class, formNo);
-		return count == null ? 0L : count;
-	}
-
-	private static MetaClass insert(String formNo, String title) {
-		MetaClass row = MetaMapper.newEntity(MetaDataController.TABLE);
-		row.set("form_no", formNo);
-		row.set("title", title);
-		row.set("amount", new BigDecimal("3.21"));
-		row.set("status", 7);
-		return MetaMapper.save(row);
 	}
 
 	private static Map<String, Object> linked(Object... nameValues) {

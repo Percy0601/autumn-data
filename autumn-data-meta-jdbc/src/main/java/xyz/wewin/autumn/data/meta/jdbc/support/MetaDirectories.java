@@ -11,20 +11,25 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 
 /**
- * 动态层的目录约定：数据源 / 命名空间分层，spec 归使用方、auto 归框架。
+ * 动态层的目录约定：spec 归使用方、auto 归框架。
  *
+ * <p><b>单数据源（默认作用域）</b>直接落在根下，不套任何 {@code -default} 目录：</p>
  * <pre>
  * &lt;root&gt;/
- *   {数据源}-default/{命名空间}-default/
- *     spec/
- *       vo/       用户手写 VO 的约定位置（框架不读写）
- *       xml/      用户手写语句：框架只读、绝不覆盖
- *       {namespace}/{表名}.json   MetaClass 定义（包路径布局，优先级高于同目录 {表名}.json）
- *       {表名}.json              旧布局，仍兼容读取
- *     auto/
- *       entity/   保留目录（统一 MetaClass 后不再生成实体源码）
- *       xml/      框架生成的七条默认语句（指纹变了整份重写）
+ *   spec/
+ *     vo/       用户手写 VO 的约定位置（框架不读写）
+ *     xml/      用户手写语句：框架只读、绝不覆盖
+ *     {namespace}/{表名}.json   MetaClass 定义（包路径布局，优先级高于同目录 {表名}.json）
+ *     {表名}.json              兼容旧布局
+ *   auto/
+ *     entity/   保留目录（统一 MetaClass 后不再生成实体源码）
+ *     xml/      框架生成的七条默认语句（指纹变了整份重写）
  * </pre>
+ *
+ * <p><b>多数据源 / 业务划分</b>（数据源或命名空间非 {@code default}）仍分层寻址：
+ * {@code {根}/{数据源}-default/{命名空间}-default/{spec|auto}/...}。默认作用域读链<b>兼容旧的两级
+ * -default 布局</b>（{@code {根}/default-default/default-default/...}）：升级前落盘的文件照样读得到，
+ * 但不再写入旧位置。</p>
  *
  * <h2>根目录是一条读链：约定优于配置</h2>
  * <p>不配置（配置值就是 {@value #DEFAULT_ROOT}，或空白）时走<b>约定链</b>，按优先级读取：</p>
@@ -42,7 +47,7 @@ import java.util.logging.Logger;
  * 完全等价，所有入口共用同一条读链（不再有严格模式）。</p>
  *
  * <p>{@code root} 同时是 classpath 资源根名：只读部署时手写语句从
- * {@code classpath:meta-data/{数据源}-default/{命名空间}-default/spec/xml/{表名}.xml} 读取。
+ * {@code classpath:meta-data/spec/xml/{表名}.xml}（默认作用域）或分层路径读取。
  * 空串表示纯内存模式：产物只在内存里生成，不留盘。</p>
  */
 public final class MetaDirectories {
@@ -198,19 +203,67 @@ public final class MetaDirectories {
 		return safe.endsWith(DEFAULT_SUFFIX) ? safe : safe + DEFAULT_SUFFIX;
 	}
 
-	/** 数据源 + 命名空间这一层目录（写点）；纯内存 / 只读 classpath 返回 {@code null}。 */
-	public Path scopeDirectory(String datasource, String namespace) {
-		return this.writeDirectory == null ? null
-				: this.writeDirectory.resolve(datasourceSegment(datasource)).resolve(namespaceSegment(namespace));
+	/**
+	 * 是否默认作用域：数据源与命名空间都是 {@code default}（含 {@code default-default} 写法或空白）。
+	 * 单数据源场景默认走这里，目录扁平落在根下，不再套两层 {@code -default}。
+	 */
+	public static boolean isDefaultScope(String datasource, String namespace) {
+		return isDefaultName(datasource) && isDefaultName(namespace);
 	}
 
-	/** 数据源 + 命名空间这一层目录（全部读根，按优先级）。 */
+	private static boolean isDefaultName(String name) {
+		if (name == null || name.isBlank()) {
+			return true;
+		}
+		String safe = safeFileName(name.trim());
+		return safe.equals(DEFAULT_SEGMENT) || safe.equals(DEFAULT_SEGMENT + DEFAULT_SUFFIX);
+	}
+
+	/**
+	 * 作用域相对根的分层段：非默认作用域才是 {@code [数据源段, 命名空间段]}，默认作用域为空
+	 * （扁平）。兼容旧布局时仍可用 {@link #datasourceSegment(String)} / {@link #namespaceSegment(String)}
+	 * 自行拼出两级 {@code -default} 路径。
+	 */
+	private static String[] scopeSegments(String datasource, String namespace) {
+		return isDefaultScope(datasource, namespace) ? new String[0]
+				: new String[] { datasourceSegment(datasource), namespaceSegment(namespace) };
+	}
+
+	/** 按若干路径段展开一个根。 */
+	private static Path resolve(Path base, String... segments) {
+		Path path = base;
+		for (String segment : segments) {
+			path = path.resolve(segment);
+		}
+		return path;
+	}
+
+	/**
+	 * 数据源 + 命名空间这一层目录（写点）；纯内存 / 只读 classpath 返回 {@code null}。
+	 * 默认作用域写扁平根，升级前的两级 {@code -default} 布局不再作为写点。
+	 */
+	public Path scopeDirectory(String datasource, String namespace) {
+		return this.writeDirectory == null ? null : resolve(this.writeDirectory, scopeSegments(datasource, namespace));
+	}
+
+	/**
+	 * 数据源 + 命名空间这一层目录（全部读根，按优先级）。
+	 *
+	 * <p>默认作用域给两条候选：先扁平根（新布局），再两级 {@code -default}（旧布局兼容），
+	 * 于是升级前落盘的 spec/auto 文件仍能被读到；非默认作用域只有分层一条。</p>
+	 */
 	public List<Path> scopeDirectories(String datasource, String namespace) {
-		List<Path> directories = new ArrayList<>(this.roots.size());
+		List<Path> directories = new ArrayList<>(this.roots.size() * 2);
 		for (Root root : this.roots) {
-			if (!root.isClasspath()) {
-				directories.add(root.directory().resolve(datasourceSegment(datasource))
-						.resolve(namespaceSegment(namespace)));
+			if (root.isClasspath()) {
+				continue;
+			}
+			Path base = root.directory();
+			String[] segments = scopeSegments(datasource, namespace);
+			directories.add(resolve(base, segments));
+			if (segments.length == 0) {
+				// 旧布局：{根}/default-default/default-default，读兼容，不写。
+				directories.add(resolve(base, datasourceSegment(datasource), namespaceSegment(namespace)));
 			}
 		}
 		return List.copyOf(directories);
@@ -307,13 +360,22 @@ public final class MetaDirectories {
 		return classpathResources(AUTO, XML, datasource, namespace, table);
 	}
 
-	/** classpath 上的实体定义根（{@code {根}/{ds}-default/{ns}-default/spec}），按优先级。 */
+	/**
+	 * classpath 上的实体定义根，按优先级。默认作用域先给扁平 {@code {根}/spec}，再给旧布局
+	 * {@code {根}/default-default/default-default/spec} 兜底；非默认作用域只有分层一条。
+	 */
 	public List<String> specClasspathPrefixes(String datasource, String namespace) {
-		List<String> prefixes = new ArrayList<>(this.roots.size());
+		List<String> prefixes = new ArrayList<>(this.roots.size() * 2);
 		for (Root root : this.roots) {
-			if (root.isClasspath()) {
-				prefixes.add(root.classpathPrefix() + "/" + datasourceSegment(datasource) + "/"
-						+ namespaceSegment(namespace) + "/" + SPEC);
+			if (!root.isClasspath()) {
+				continue;
+			}
+			String base = normalizePrefix(root.classpathPrefix());
+			String[] segments = scopeSegments(datasource, namespace);
+			prefixes.add(joinPath(base, segments) + "/" + SPEC);
+			if (segments.length == 0) {
+				prefixes.add(base + "/" + datasourceSegment(datasource) + "/" + namespaceSegment(namespace) + "/"
+						+ SPEC);
 			}
 		}
 		return List.copyOf(prefixes);
@@ -321,20 +383,34 @@ public final class MetaDirectories {
 
 	private List<String> classpathResources(String kind, String sub, String datasource, String namespace,
 			String table) {
-		List<String> resources = new ArrayList<>(this.roots.size());
+		List<String> resources = new ArrayList<>(this.roots.size() * 2);
 		for (Root root : this.roots) {
 			if (!root.isClasspath()) {
 				continue;
 			}
-			resources.add(classpathResource(root.classpathPrefix(), datasource, namespace, kind, sub, table));
+			String base = normalizePrefix(root.classpathPrefix());
+			String[] segments = scopeSegments(datasource, namespace);
+			resources.add(joinPath(base, segments) + "/" + kind + "/" + sub + "/" + safeFileName(table) + ".xml");
+			if (segments.length == 0) {
+				resources.add(base + "/" + datasourceSegment(datasource) + "/" + namespaceSegment(namespace) + "/"
+						+ kind + "/" + sub + "/" + safeFileName(table) + ".xml");
+			}
 		}
 		return List.copyOf(resources);
 	}
 
+	private static String joinPath(String base, String... segments) {
+		StringBuilder out = new StringBuilder(base);
+		for (String segment : segments) {
+			out.append('/').append(segment);
+		}
+		return out.toString();
+	}
+
 	private static String classpathResource(String root, String datasource, String namespace, String kind, String sub,
 			String table) {
-		return normalizePrefix(root) + "/" + datasourceSegment(datasource) + "/" + namespaceSegment(namespace)
-				+ "/" + kind + "/" + sub + "/" + safeFileName(table) + ".xml";
+		return joinPath(normalizePrefix(root), scopeSegments(datasource, namespace)) + "/" + kind + "/" + sub + "/"
+				+ safeFileName(table) + ".xml";
 	}
 
 	/** 写文件前确保目录存在；失败只说明落不了盘，内存路径照样可用，因此不抛。 */

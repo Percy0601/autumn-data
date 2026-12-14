@@ -59,16 +59,18 @@ public class AutumnDataMetaMapperAutoConfiguration {
 			AutumnDataMetaMapperProperties properties) {
 		FetchPolicy fetchPolicy = fetchPolicies.getIfAvailable(FetchPolicy::defaults);
 		Dialect dialect = dialects.getIfAvailable(() -> DialectResolver.resolve(dataSource));
-		// 接管模式下以 AutumnDataMetaProperties 的默认池名为准，避免两套配置不一致时绕过 Spring 事务。
+		// 单数据源是主路径：直接按传入的 DataSource 装配，不必给池起名，目录落在扁平的默认作用域。
+		// 接管模式（多池）下沿用 AutumnDataMetaProperties 的池名，保证连接池寻址与注册表一致。
 		AutumnDataMetaProperties takeover = metaProperties.getIfAvailable();
 		String takeoverPool = takeover == null ? null : takeover.getDefaultPoolName();
-		String defaultPoolName = (takeoverPool == null || takeoverPool.isBlank())
-				? properties.getDefaultPoolName() : takeoverPool;
 		MetaMapperOptions options = new MetaMapperOptions(properties.getDefaultListLimit(), fetchPolicy,
 				properties.getLogicDeleteColumns(), properties.getMetaDirectory(), properties.isGenerateFiles(),
 				properties.getTableCacheSize(), properties.getStatementCacheSize());
-		MetaMapperEngine engine = MetaMapperEngine.forDataSource(defaultPoolName, dataSource, options,
-				SpringConnectionSource::new, dialect);
+		boolean takeoverMode = takeoverPool != null && !takeoverPool.isBlank();
+		MetaMapperEngine engine = takeoverMode
+				? MetaMapperEngine.forDataSource(takeoverPool, dataSource, options, SpringConnectionSource::new,
+						dialect)
+				: MetaMapperEngine.of(dataSource, options, SpringConnectionSource::new, dialect);
 		MetaMapper.install(engine);
 		return engine;
 	}

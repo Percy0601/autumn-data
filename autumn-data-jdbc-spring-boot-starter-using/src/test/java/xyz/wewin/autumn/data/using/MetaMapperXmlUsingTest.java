@@ -469,15 +469,29 @@ class MetaMapperXmlUsingTest {
 		}
 	}
 
+	/**
+	 * 删除该表在新旧两种布局下的语句文件。默认作用域改为扁平目录后仍兼容旧的两级 -default 布局，
+	 * 因此测试前要把两种位置都清干净，避免上次运行的残留被读兼容捞起来。
+	 */
 	private void deleteStatementFile(String table) {
-		Path file = statementFile(table);
-		if (file != null) {
-			try {
-				Files.delete(file);
-			}
-			catch (IOException ex) {
-				throw new UncheckedIOException(ex);
-			}
+		Path root = Path.of(META_DIRECTORY);
+		if (!Files.isDirectory(root)) {
+			return;
+		}
+		try (Stream<Path> files = Files.walk(root)) {
+			files.filter(path -> Files.isRegularFile(path)
+					&& path.getFileName().toString().equalsIgnoreCase(table + ".xml"))
+					.toList().forEach(path -> {
+						try {
+							Files.delete(path);
+						}
+						catch (IOException ex) {
+							throw new UncheckedIOException(ex);
+						}
+					});
+		}
+		catch (IOException ex) {
+			throw new UncheckedIOException(ex);
 		}
 	}
 

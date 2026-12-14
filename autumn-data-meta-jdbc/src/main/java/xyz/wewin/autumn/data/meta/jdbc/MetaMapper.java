@@ -5,11 +5,14 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 
+import javax.sql.DataSource;
+
 import xyz.wewin.autumn.data.common.meta.MetaClass;
 import xyz.wewin.autumn.data.jdbc.page.Page;
 import xyz.wewin.autumn.data.jdbc.page.Pageable;
 import xyz.wewin.autumn.data.meta.jdbc.engine.MetaMapperClient;
 import xyz.wewin.autumn.data.meta.jdbc.engine.MetaMapperEngine;
+import xyz.wewin.autumn.data.meta.jdbc.engine.MetaMapperOptions;
 import xyz.wewin.autumn.data.meta.jdbc.sql.MarkedSql;
 import xyz.wewin.autumn.data.meta.jdbc.sql.MetaSqlFileStore;
 import xyz.wewin.autumn.data.meta.jdbc.sql.MetaSqlGenerator;
@@ -17,8 +20,9 @@ import xyz.wewin.autumn.data.meta.jdbc.sql.MetaSqlGenerator;
 /**
  * 动态表 CRUD 的静态门面，读写的操作对象一律是 {@link MetaClass}。
  *
- * <p><b>SQL 只有一个来源：XML 语句文件。</b>一张表两份文件，路径
- * {@code {根}/{数据源}-default/{命名空间}-default/{spec|auto}/xml/{表名}.xml}，语法与 MyBatis 一致
+ * <p><b>SQL 只有一个来源：XML 语句文件。</b>一张表两份文件，单数据源默认作用域路径
+ * {@code {根}/{spec|auto}/xml/{表名}.xml}（兼容旧的 {@code {根}/{数据源}-default/{命名空间}-default/...}），
+ * 多数据源为 {@code {根}/{数据源}-default/{命名空间}-default/{spec|auto}/xml/{表名}.xml}，语法与 MyBatis 一致
  * （{@code #{}} 绑定、{@code ${}} 标识符、{@code <if>/<where>/<trim>/<foreach>/<choose>}、
  * {@code <sql>/<include>}、{@code <resultMap>}）。框架在 auto 文件里按表结构生成七条默认语句：</p>
  *
@@ -48,7 +52,8 @@ import xyz.wewin.autumn.data.meta.jdbc.sql.MetaSqlGenerator;
  * {@code getProperties()} 保留列类型描述；没有运行期代码生成，Native Image 下同样可跑。</p>
  *
  * <pre>{@code
- * MetaMapper.install(MetaMapperEngine.forDataSource("primary", dataSource));
+ * MetaMapper.install(dataSource);                               // 单数据源：一行装配，无需池名
+ * // 多数据源退路：MetaMapper.install(MetaMapperEngine.forDataSource("primary", dataSource));
  *
  * MetaClass order = MetaMapper.newEntity("form_order");
  * order.set("order_no", "A001");
@@ -84,6 +89,18 @@ public final class MetaMapper {
 	/** 安装引擎；容器启动/测试初始化时调用，重复安装会替换旧引擎。 */
 	public static synchronized void install(MetaMapperEngine metaMapperEngine) {
 		engine = Objects.requireNonNull(metaMapperEngine, "metaMapperEngine");
+	}
+
+	/**
+	 * 单数据源一行安装（主路径）：不必起池名、不读注册表，静态方法直接走这一个库。
+	 * 等价于 {@code install(MetaMapperEngine.of(dataSource))}；需要自定义策略用带 options 的重载。
+	 */
+	public static void install(DataSource dataSource) {
+		install(MetaMapperEngine.of(dataSource));
+	}
+
+	public static void install(DataSource dataSource, MetaMapperOptions options) {
+		install(MetaMapperEngine.of(dataSource, options));
 	}
 
 	/** 当前引擎；未安装时 fail-fast。 */

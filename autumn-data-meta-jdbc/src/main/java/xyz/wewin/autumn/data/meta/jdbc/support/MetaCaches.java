@@ -19,6 +19,6 @@ public final class MetaCaches {
 
 	/** 指定上限的 LRU 缓存。 */
 	public static <K, V> MetaCache<K, V> lru(int maximumSize) {
-		return new LruMetaCache<>(maximumSize);
+		return new MetaLruCache<>(maximumSize);
 	}
 }

@@ -26,6 +26,10 @@ import xyz.wewin.autumn.data.meta.jdbc.support.MetaDirectories;
 /**
  * 动态查询引擎：按池名懒建并缓存 {@link MetaMapperClient}。
  *
+ * <p><b>单数据源是主路径</b>：{@link #of(DataSource)} / {@link #of(DataSource, MetaMapperOptions)}
+ * 一行装配，池名固定为 {@link #DEFAULT_POOL_NAME}、目录落在扁平的默认作用域，不必先注册数据源、
+ * 也不必给池起名。多数应用到此为止。</p>
+ *
  * <p>引擎本身是实例对象（静态门面只持有一个 {@code volatile} 引用），因此多数据源、测试时的
  * 多实例、Spring 容器关闭后的替换都不会互相串。默认池由构造参数固定，其余池名按需创建。</p>
  *
@@ -39,6 +43,9 @@ import xyz.wewin.autumn.data.meta.jdbc.support.MetaDirectories;
  * 于是连接来自 Spring 的连接池，语句也复用当前 {@code @Transactional} 绑定的连接。</p>
  */
 public final class MetaMapperEngine {
+
+	/** 单数据源默认池名：零池名引导入口用它，目录也随之落在扁平的默认作用域。 */
+	public static final String DEFAULT_POOL_NAME = "default";
 
 	private final String defaultPoolName;
 
@@ -70,6 +77,34 @@ public final class MetaMapperEngine {
 		this.clientFactory = clientFactory;
 		this.entityRegistry = entityRegistry == null ? new MetaEntityRegistry() : entityRegistry;
 		this.clients = MetaCaches.lru(poolCacheSize);
+	}
+
+	// ------------------------------------------------------------------
+	// 单数据源引导（主路径）：不必给池起名字，也不依赖 MetaDataSource 注册表
+	// ------------------------------------------------------------------
+
+	/**
+	 * 单数据源引导：直接用传入的 {@link DataSource}，默认池名取 {@link #DEFAULT_POOL_NAME}，
+	 * 目录落在扁平的默认作用域（见 {@link MetaDirectories}）。连接源为 {@link JdbcConnectionSource}，
+	 * 需要加入 Spring 事务请用带连接源工厂的重载。
+	 */
+	public static MetaMapperEngine of(DataSource dataSource) {
+		return of(dataSource, MetaMapperOptions.defaults());
+	}
+
+	public static MetaMapperEngine of(DataSource dataSource, MetaMapperOptions options) {
+		return of(dataSource, options, JdbcConnectionSource::new);
+	}
+
+	public static MetaMapperEngine of(DataSource dataSource, MetaMapperOptions options,
+			Function<DataSource, ConnectionSource> connectionSources) {
+		return forDataSource(DEFAULT_POOL_NAME, dataSource, options, connectionSources);
+	}
+
+	/** 显式方言：与 {@link #forDataSource(String, DataSource, MetaMapperOptions, Function, Dialect)} 一致。 */
+	public static MetaMapperEngine of(DataSource dataSource, MetaMapperOptions options,
+			Function<DataSource, ConnectionSource> connectionSources, Dialect dialect) {
+		return forDataSource(DEFAULT_POOL_NAME, dataSource, options, connectionSources, dialect);
 	}
 
 	/**
