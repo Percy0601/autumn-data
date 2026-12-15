@@ -84,7 +84,7 @@ class AutumnDataMetaMapperAutoConfigurationTests {
 
 				TransactionTemplate transaction = new TransactionTemplate(new DataSourceTransactionManager(dataSource));
 				assertThatThrownBy(() -> transaction.executeWithoutResult(status -> {
-					MetaClass row = MetaMapper.newEntity("takeover_demo");
+					MetaClass row = MetaMapper.defaultClient().newEntity("takeover_demo");
 					row.set("name", "rollback");
 					MetaMapper.save(row);
 					throw new IllegalStateException("boom");

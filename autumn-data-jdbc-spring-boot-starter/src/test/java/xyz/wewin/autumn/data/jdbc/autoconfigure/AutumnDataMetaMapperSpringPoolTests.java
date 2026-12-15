@@ -67,7 +67,7 @@ class AutumnDataMetaMapperSpringPoolTests {
 			TransactionTemplate transaction = new TransactionTemplate(new DataSourceTransactionManager(dataSource));
 
 			assertThatThrownBy(() -> transaction.executeWithoutResult(status -> {
-				MetaClass row = MetaMapper.newEntity("spring_demo");
+				MetaClass row = MetaMapper.defaultClient().newEntity("spring_demo");
 				row.set("name", "tx-rollback");
 				MetaMapper.save(row);
 				throw new IllegalStateException("boom");
@@ -86,7 +86,7 @@ class AutumnDataMetaMapperSpringPoolTests {
 			TransactionTemplate transaction = new TransactionTemplate(new DataSourceTransactionManager(dataSource));
 
 			transaction.executeWithoutResult(status -> {
-				MetaClass row = MetaMapper.newEntity("spring_demo");
+				MetaClass row = MetaMapper.defaultClient().newEntity("spring_demo");
 				row.set("name", "tx-commit");
 				MetaMapper.save(row);
 			});

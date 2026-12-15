@@ -207,11 +207,11 @@ Page<MetaClass> page = MetaMapper.findPage("form_order", query, Pageable.of(0, 2
 long total = page.total();                                   // 总数就是分页的 total
 
 // 写入：只写赋过值 / 改过的列
-MetaClass order = MetaMapper.newEntity("form_order");
+MetaClass order = MetaMapper.defaultClient().newEntity("form_order");
 order.set("order_no", "A001");
 order.set("amount", "12.50");
 MetaMapper.save(order);                                      // 自增主键回填并清脏
-MetaMapper.saveAll(List.of(order, MetaMapper.newEntity("form_order")));
+MetaMapper.saveAll(List.of(order, MetaMapper.defaultClient().newEntity("form_order")));
 order.set("status", 2);
 MetaMapper.update(order);                                    // 部分更新，写 null 才是置空
 MetaMapper.delete(order);                                    // 执行 XML 里的 delete 语句
@@ -243,7 +243,7 @@ MetaClass rebuilt = client.reload("form_order");     // 清完立即回读元数
 
 静态门面只保留常用路径：`findById / findOne / findList / findPage`、`save / saveAll / update / delete`、
 `selectList / selectOne / selectCount / selectPage / execute / sqlFor`，加上
-`install / of / engine / newEntity / entityType / statementIds / ensureStatementFile / refresh / cacheStats`。
+`install / of / engine / entityType / statementIds / ensureStatementFile / refresh / cacheStats`。
 限行查询 `findList(table, params, limit)` 只在 client 上。
 
 ## 有界缓存

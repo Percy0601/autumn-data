@@ -39,7 +39,7 @@ public interface OrderRepository extends CrudRepository<Order, Long> {
 动态表 CRUD（表可以运行期才建，建完不重启直接读写）：
 
 ```java
-MetaClass order = MetaMapper.newEntity("form_order");
+MetaClass order = MetaMapper.defaultClient().newEntity("form_order");
 order.set("order_no", "A001");
 order.set("amount", "12.50");
 MetaMapper.save(order);                                   // 赋过值的列才进 INSERT，自增主键回填

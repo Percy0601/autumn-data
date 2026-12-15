@@ -55,7 +55,7 @@ import xyz.wewin.autumn.data.meta.jdbc.sql.MetaSqlGenerator;
  * MetaMapper.install(dataSource);                               // 单数据源：一行装配，无需池名
  * // 多数据源退路：MetaMapper.install(MetaMapperEngine.forDataSource("primary", dataSource));
  *
- * MetaClass order = MetaMapper.newEntity("form_order");
+ * MetaClass order = MetaMapper.defaultClient().newEntity("form_order");
  * order.set("order_no", "A001");
  * order.set("amount", new BigDecimal("12.50"));
  * MetaMapper.save(order);                                   // 自增主键回填到 order 上
@@ -135,11 +135,6 @@ public final class MetaMapper {
 	// ------------------------------------------------------------------
 	// 查询（默认池）
 	// ------------------------------------------------------------------
-
-	/** 造一个当前表结构的空实体（新增用它，改完列再 {@link #save(MetaClass)}）。 */
-	public static MetaClass newEntity(String tableName) {
-		return defaultClient().newEntity(tableName);
-	}
 
 	public static Optional<MetaClass> findById(String tableName, Object id) {
 		return defaultClient().findById(tableName, id);

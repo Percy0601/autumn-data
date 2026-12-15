@@ -41,7 +41,7 @@ class MetaSingleDataSourceTest {
 		assertThat(engine.defaultPoolName()).isEqualTo(MetaMapperEngine.DEFAULT_POOL_NAME);
 		MetaMapper.install(engine);
 
-		MetaClass row = MetaMapper.newEntity("single_order");
+		MetaClass row = MetaMapper.defaultClient().newEntity("single_order");
 		row.set("order_no", "S-001");
 		row.set("amount", "12.50");
 		MetaMapper.save(row);

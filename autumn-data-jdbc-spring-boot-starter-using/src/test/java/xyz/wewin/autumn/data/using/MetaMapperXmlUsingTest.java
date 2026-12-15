@@ -42,7 +42,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * （{@code findList/findPage/findOne/findById/save/update/delete}，结构指纹变了整份重写）。
  * 查询条件用「参数实体 + XML 里的 {@code <if>}」，不再有第二套语句库或 Java 侧现拼 SQL。</p>
  *
- * <p>操作对象始终是 {@link MetaClass}：写用的实体由 {@link MetaMapper#newEntity(String)} 按当前表结构
+ * <p>操作对象始终是 {@link MetaClass}：写用的实体由 {@code client.newEntity(...)} 按当前表结构
  * 生成，读回来的行也是同一个类的实例，「读出来 — 改几列 — 写回去」中间不需要任何转换。</p>
  *
  * <p>示例按语句文件的三种状态分：</p>
@@ -325,7 +325,7 @@ class MetaMapperXmlUsingTest {
 				.orElseThrow().get("amount")).isNull();
 
 		// 参数对象也可以是实体本身：列名按元数据对上，其余名字照旧进语句作用域
-		MetaClass args = MetaMapper.newEntity(ORDER);
+		MetaClass args = MetaMapper.defaultClient().newEntity(ORDER);
 		args.set("user_id", 9001);
 		args.set("orderBy", "amount");
 		assertThat(client.selectList(ORDER, "search", args)).hasSize(2);
@@ -405,7 +405,7 @@ class MetaMapperXmlUsingTest {
 
 	/** 待写入的实体：形参是「列名, 值」成对，写过的列才是这次 INSERT/UPDATE 的范围。 */
 	private static MetaClass form(String table, Object... nameValues) {
-		return fill(MetaMapper.newEntity(table), nameValues);
+		return fill(MetaMapper.defaultClient().newEntity(table), nameValues);
 	}
 
 	/** 语句参数：列以外的开关、集合与排序名也放这里（动态属性）。 */

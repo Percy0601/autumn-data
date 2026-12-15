@@ -30,7 +30,7 @@ class MetaMapperUsingTest {
 				+ " (id BIGINT AUTO_INCREMENT PRIMARY KEY, form_no VARCHAR(32) NOT NULL, amount DECIMAL(12,2),"
 				+ " status INT, create_time TIMESTAMP, deleted_flag INT DEFAULT 0)");
 		try {
-			MetaClass form = MetaMapper.newEntity(TABLE);
+			MetaClass form = MetaMapper.defaultClient().newEntity(TABLE);
 			form.set("form_no", "D001");
 			form.set("amount", "12.50");
 			form.set("status", 1);

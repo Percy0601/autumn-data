@@ -367,7 +367,7 @@ class MetaMapperDynamicTest {
 				this.xmlDirectory.toString(), true);
 		MetaMapper.install(MetaMapperEngine.forDataSource("default", this.dataSource, options));
 
-		MetaClass entity = MetaMapper.newEntity("form_order");
+		MetaClass entity = MetaMapper.defaultClient().newEntity("form_order");
 		entity.set("order_no", "S001");
 		entity.set("status", 1);
 		MetaClass saved = MetaMapper.save(entity);
