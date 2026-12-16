@@ -66,10 +66,10 @@ class MetaModelStoreDefinitionTest {
 
 	@Test
 	void readsDefinitionFromClasspathChain() {
-		MetaModelStore store = new MetaModelStore(MetaDirectories.classpathOnly(), "example", "example", false, 16,
+		MetaModelStore store = new MetaModelStore(MetaDirectories.classpathOnly(), "example", false, 16,
 				getClass().getClassLoader());
 
-		// test resources 里的示例定义：classpath 根 + 数据源 / 命名空间分段，和磁盘同一套寻址规则
+		// test resources 里的示例定义：classpath 根 + 命名空间段，和磁盘同一套寻址规则
 		MetaClass definition = store.definition("PUBLIC.DEMO_ORDER").orElseThrow();
 
 		assertThat(definition.getName()).isEqualTo("DEMO_ORDER");

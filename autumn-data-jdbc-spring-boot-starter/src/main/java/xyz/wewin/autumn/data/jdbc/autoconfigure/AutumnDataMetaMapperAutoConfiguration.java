@@ -59,7 +59,7 @@ public class AutumnDataMetaMapperAutoConfiguration {
 			AutumnDataMetaMapperProperties properties) {
 		FetchPolicy fetchPolicy = fetchPolicies.getIfAvailable(FetchPolicy::defaults);
 		Dialect dialect = dialects.getIfAvailable(() -> DialectResolver.resolve(dataSource));
-		// 单数据源是主路径：直接按传入的 DataSource 装配，不必给池起名，目录落在扁平的默认作用域。
+		// 单数据源是主路径：直接按传入的 DataSource 装配，不必给池起名，目录落在扁平的默认命名空间。
 		// 接管模式（多池）下沿用 AutumnDataMetaProperties 的池名，保证连接池寻址与注册表一致。
 		AutumnDataMetaProperties takeover = metaProperties.getIfAvailable();
 		String takeoverPool = takeover == null ? null : takeover.getDefaultPoolName();

@@ -34,11 +34,11 @@ import xyz.wewin.autumn.data.meta.jdbc.sql.MetaSqlPlan;
 import xyz.wewin.autumn.data.meta.jdbc.sql.SqlTemplate;
 
 /**
- * 绑定「数据源 + 命名空间」的动态客户端。
+ * 绑定「连接池 + 命名空间」的动态客户端。
  *
  * <p><b>SQL 只有一个来源</b>：{@link MetaSqlFileStore} 里那张表对应的两份 XML 文件
- * （{@code {根}/{数据源}-default/{命名空间}-default/{spec|auto}/xml/{表名}.xml}）。
- * 核心七个方法各自执行同 id 的语句：</p>
+ * （{@code {根}/{命名空间}-default/{spec|auto}/xml/{表名}.xml}）。池名只决定连哪台库，
+ * 不参与语句寻址——读写池连的是同一套库，共用同一份语句。核心七个方法各自执行同 id 的语句：</p>
  *
  * <pre>
  * findList / findPage / findOne / findById / save / update / delete
@@ -58,7 +58,7 @@ import xyz.wewin.autumn.data.meta.jdbc.sql.SqlTemplate;
  * {@code PreparedStatement}，零槽走 {@code Statement}。</p>
  *
  * <p>操作对象一律是 {@link MetaClass}：读出来的行、写进去的行、语句参数都是它。
- * {@link MetaMapper#of(String, String)} 把数据源与命名空间固定在调用边界上；
+ * {@link MetaMapper#of(String, String)} 把连接与命名空间固定在调用边界上；
  * {@link #forNamespace(String)} 只是换一个命名空间的轻量视图，共享全部缓存与注册表。</p>
  */
 public final class MetaMapperClient {
@@ -135,7 +135,7 @@ public final class MetaMapperClient {
 		return this.namespace;
 	}
 
-	/** 切换到另一命名空间，语句会落到 {@code {根}/{数据源}/{新命名空间}/{表名}.xml}。 */
+	/** 切换到另一命名空间，语句会落到 {@code {根}/{新命名空间}-default/spec|auto/xml/{表名}.xml}。 */
 	public MetaMapperClient forNamespace(String namespace) {
 		if (namespace == null || namespace.isBlank()) {
 			throw new IllegalArgumentException("namespace must not be blank");
@@ -283,7 +283,7 @@ public final class MetaMapperClient {
 	public int delete(MetaClass entity) {
 		MetaTable table = table(entity);
 		validateKey(table, entity);
-		SqlTemplate s = this.statements.requireStatement(this.poolName, this.namespace, table,
+		SqlTemplate s = this.statements.requireStatement(this.namespace, table,
 				MetaSqlGenerator.DELETE);
 		if (s.type() == StatementType.SELECT || s.type() == StatementType.INSERT) {
 			throw new MetaSqlException("statement '" + MetaSqlGenerator.DELETE + "' of table '" + table.name()
@@ -420,12 +420,12 @@ public final class MetaMapperClient {
 
 	/** 该表全部可见的语句 id：七条默认 + spec 文件里的自定义。 */
 	public List<String> statementIds(String tableName) {
-		return this.statements.statementIds(this.poolName, this.namespace, this.registry.require(tableName));
+		return this.statements.statementIds(this.namespace, this.registry.require(tableName));
 	}
 
 	/** 显式生成 / 更新该表的 auto XML 文件并返回其位置。 */
 	public String ensureStatementFile(String tableName) {
-		return this.statements.ensure(this.poolName, this.namespace, this.registry.require(tableName));
+		return this.statements.ensure(this.namespace, this.registry.require(tableName));
 	}
 
 	// ------------------------------------------------------------------
@@ -459,7 +459,7 @@ public final class MetaMapperClient {
 
 	/** 只清语句 AST 与执行计划缓存（表结构与实体类不动）。 */
 	public void clearStatementCache(String tableName) {
-		this.statements.refresh(this.poolName, this.namespace, tableName);
+		this.statements.refresh(this.namespace, tableName);
 		this.plans.invalidate(tableName);
 	}
 
@@ -554,7 +554,7 @@ public final class MetaMapperClient {
 	}
 
 	private SqlTemplate statement(MetaTable table, String statementId, StatementType expected) {
-		SqlTemplate s = this.statements.requireStatement(this.poolName, this.namespace, table, statementId);
+		SqlTemplate s = this.statements.requireStatement(this.namespace, table, statementId);
 		if (s.type() != expected) {
 			throw new MetaSqlException("statement '" + statementId + "' of table '" + table.name()
 					+ "' must be " + expected + "; it is " + tag(s));
@@ -563,7 +563,7 @@ public final class MetaMapperClient {
 	}
 
 	private SqlTemplate require(MetaTable table, String statementId) {
-		return this.statements.requireStatement(this.poolName, this.namespace, table, statementId);
+		return this.statements.requireStatement(this.namespace, table, statementId);
 	}
 
 	private SqlTemplate selectStatement(MetaTable table, String statementId) {

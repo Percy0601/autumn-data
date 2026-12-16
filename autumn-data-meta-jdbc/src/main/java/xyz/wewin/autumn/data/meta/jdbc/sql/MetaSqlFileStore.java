@@ -17,7 +17,6 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 
 import xyz.wewin.autumn.data.common.dialect.DefaultDialect;
-import xyz.wewin.autumn.data.common.mapper.MapperDefinition;
 import xyz.wewin.autumn.data.common.mapper.MapperDefinition.StatementDefinition;
 import xyz.wewin.autumn.data.common.mapper.MapperXmlParser;
 import xyz.wewin.autumn.data.meta.jdbc.MetaSqlException;
@@ -30,9 +29,13 @@ import xyz.wewin.autumn.data.meta.jdbc.support.MetaDirectories;
  * <b>唯一的语句库</b>：每张表两份 XML，分别由框架和使用方所有。
  *
  * <pre>{@code
- * {根}/{数据源}-default/{命名空间}-default/auto/xml/{表名}.xml   框架生成，表结构变化整份重写
- * {根}/{数据源}-default/{命名空间}-default/spec/xml/{表名}.xml   使用方手写，框架只读不写
+ * {根}/{命名空间}-default/auto/xml/{表名}.xml   框架生成，表结构变化整份重写
+ * {根}/{命名空间}-default/spec/xml/{表名}.xml   使用方手写，框架只读不写
  * }</pre>
+ *
+ * <p>默认命名空间的路径是扁平的：{@code {根}/auto/xml/...} 与 {@code {根}/spec/xml/...}。
+ * 路径里<b>没有数据源</b>：数据源只是连接（读写池、主从池），同一套库的结构一致，语句按
+ * 「命名空间 + 表」寻址；读池和写池因此共用同一份解析结果，不会各解析一遍。</p>
  *
  * <p>两份文件用同一套 MyBatis 语法（{@code autumn-data-common} 的 XML AST）：
  * {@code #{}} 绑定、{@code ${}} 标识符、{@code <if>/<where>/<trim>/<foreach>/<choose>}、
@@ -44,7 +47,7 @@ import xyz.wewin.autumn.data.meta.jdbc.support.MetaDirectories;
  *       文件头的 {@code AUTUMN-DATA GENERATED fingerprint=...} 注释记着结构指纹；指纹变了整份重写，
  *       没有生成块、不做局部合并——使用方不该改这个文件。</li>
  *   <li><b>spec 文件</b>：使用方的自定义语句。框架<b>只读、绝不创建也不覆盖</b>；磁盘或 classpath
- *       （{@code classpath:meta-data/{数据源}-default/{命名空间}-default/spec/xml/{表名}.xml}）有一份就解析一份。
+ *       （{@code classpath:meta-data/{命名空间}-default/spec/xml/{表名}.xml}）有一份就解析一份。
  *       同 id 时 spec 覆盖 auto，因此可以在 spec 里覆盖任意一条默认语句来换语义（含 delete 的逻辑/物理删除）。</li>
  * </ul>
  *
@@ -145,66 +148,65 @@ public final class MetaSqlFileStore {
 	// ------------------------------------------------------------------
 
 	/**
-	 * 该 (数据源, 命名空间, 表) 下的全部语句：spec 自定义语句 + auto 默认语句。
+	 * 该 (命名空间, 表) 下的全部语句：spec 自定义语句 + auto 默认语句。
 	 *
 	 * <p>传入 {@link MetaTable} 才会触发生成/落盘与默认语句兜底；返回的是解析后的
 	 * {@link SqlTemplate}（AST + 解释器），不可修改。spec 同 id 覆盖 auto。</p>
 	 */
-	public Map<String, SqlTemplate> statements(String datasource, String namespace, MetaTable table) {
+	public Map<String, SqlTemplate> statements(String namespace, MetaTable table) {
 		if (table == null) {
 			throw new IllegalArgumentException("table must not be null");
 		}
-		return statements(datasource, namespace, table.name(), table);
+		return statements(namespace, table.name(), table);
 	}
 
 	/** 取一条语句；两边都没有返回 {@code null}。 */
-	public SqlTemplate statement(String datasource, String namespace, MetaTable table, String statementId) {
-		return statements(datasource, namespace, table).get(requireId(statementId));
+	public SqlTemplate statement(String namespace, MetaTable table, String statementId) {
+		return statements(namespace, table).get(requireId(statementId));
 	}
 
 	/** 该表可用的语句 id（诊断用）。 */
-	public List<String> statementIds(String datasource, String namespace, MetaTable table) {
-		return List.copyOf(statements(datasource, namespace, table).keySet());
+	public List<String> statementIds(String namespace, MetaTable table) {
+		return List.copyOf(statements(namespace, table).keySet());
 	}
 
 	/** 缺失时给出「两份文件在哪、有哪些 id」的清晰错误。 */
-	public SqlTemplate requireStatement(String datasource, String namespace, MetaTable table, String statementId) {
-		Map<String, SqlTemplate> all = statements(datasource, namespace, table);
+	public SqlTemplate requireStatement(String namespace, MetaTable table, String statementId) {
+		Map<String, SqlTemplate> all = statements(namespace, table);
 		SqlTemplate found = all.get(requireId(statementId));
 		if (found == null) {
 			throw new MetaSqlException("no statement '" + statementId + "' for table '" + table.name() + "' under "
-					+ datasource + "/" + namespace + " (" + location(datasource, namespace, table.name())
-					+ "); available: " + all.keySet());
+					+ namespace + " (" + location(namespace, table.name()) + "); available: " + all.keySet());
 		}
 		return found;
 	}
 
 	/** 幂等地确保该表的 auto 文件已按当前结构生成（首次访问也会自动做）。 */
-	public String ensure(String datasource, String namespace, MetaTable table) {
-		statements(datasource, namespace, table);
-		SqlFile cached = this.autoFiles.getIfPresent(key(datasource, namespace, table.name()));
-		return cached == null ? describeAuto(datasource, namespace, table.name()) : cached.location();
+	public String ensure(String namespace, MetaTable table) {
+		statements(namespace, table);
+		SqlFile cached = this.autoFiles.getIfPresent(key(namespace, table.name()));
+		return cached == null ? describeAuto(namespace, table.name()) : cached.location();
 	}
 
 	// ------------------------------------------------------------------
 	// 纯文件视图：不带表结构，不生成、不补默认（诊断 / 兼容）
 	// ------------------------------------------------------------------
 
-	public Map<String, SqlTemplate> statements(String datasource, String namespace, String table) {
-		return statements(datasource, namespace, table, null);
+	public Map<String, SqlTemplate> statements(String namespace, String table) {
+		return statements(namespace, table, null);
 	}
 
-	public SqlTemplate statement(String datasource, String namespace, String table, String statementId) {
-		return statements(datasource, namespace, table).get(requireId(statementId));
+	public SqlTemplate statement(String namespace, String table, String statementId) {
+		return statements(namespace, table).get(requireId(statementId));
 	}
 
-	public List<String> statementIds(String datasource, String namespace, String table) {
-		return List.copyOf(statements(datasource, namespace, table).keySet());
+	public List<String> statementIds(String namespace, String table) {
+		return List.copyOf(statements(namespace, table).keySet());
 	}
 
-	private Map<String, SqlTemplate> statements(String datasource, String namespace, String table, MetaTable meta) {
-		Map<String, SqlTemplate> auto = loadAuto(datasource, namespace, table, meta).statements();
-		Map<String, SqlTemplate> spec = loadSpec(datasource, namespace, table).statements();
+	private Map<String, SqlTemplate> statements(String namespace, String table, MetaTable meta) {
+		Map<String, SqlTemplate> auto = loadAuto(namespace, table, meta).statements();
+		Map<String, SqlTemplate> spec = loadSpec(namespace, table).statements();
 		if (spec.isEmpty()) {
 			return auto;
 		}
@@ -219,25 +221,23 @@ public final class MetaSqlFileStore {
 	// ------------------------------------------------------------------
 
 	/** auto 文件：指纹过期或磁盘变化时整份重写。 */
-	private SqlFile loadAuto(String datasource, String namespace, String table, MetaTable meta) {
-		String key = key(datasource, namespace, table);
+	private SqlFile loadAuto(String namespace, String table, MetaTable meta) {
+		String key = key(namespace, table);
 		String fingerprint = meta == null ? null : this.generator.fingerprint(meta);
 		SqlFile cached = this.autoFiles.getIfPresent(key);
 		if (cached != null && !cached.stale() && sameFingerprint(cached.fingerprint(), fingerprint)) {
 			return cached;
 		}
 		this.autoFiles.invalidate(key);
-		SqlFile loaded = this.autoFiles.get(key,
-				ignored -> loadAutoFile(datasource, namespace, table, meta, fingerprint));
-		return loaded == null ? emptyFile(describeAuto(datasource, namespace, table)) : loaded;
+		SqlFile loaded = this.autoFiles.get(key, ignored -> loadAutoFile(namespace, table, meta, fingerprint));
+		return loaded == null ? emptyFile(describeAuto(namespace, table)) : loaded;
 	}
 
-	private SqlFile loadAutoFile(String datasource, String namespace, String table, MetaTable meta,
-			String fingerprint) {
-		Source source = locate(autoTargets(datasource, namespace, table), describeAuto(datasource, namespace, table));
+	private SqlFile loadAutoFile(String namespace, String table, MetaTable meta, String fingerprint) {
+		Source source = locate(autoTargets(namespace, table), describeAuto(namespace, table));
 		if (source.content() == null) {
 			// 磁盘没有：按根链逐个找 classpath 资源
-			for (String resource : this.directories.autoXmlResources(datasource, namespace, table)) {
+			for (String resource : this.directories.autoXmlResources(namespace, table)) {
 				Source classpath = readClasspath(resource);
 				if (classpath.content() != null) {
 					source = classpath;
@@ -248,7 +248,7 @@ public final class MetaSqlFileStore {
 		String content = source.content();
 		Path stampPath = source.stampPath();
 		long stamp = source.stamp();
-		Path writeTarget = autoTarget(datasource, namespace, table);
+		Path writeTarget = autoTarget(namespace, table);
 		Path writtenPath = null;
 
 		if (meta != null) {
@@ -299,22 +299,21 @@ public final class MetaSqlFileStore {
 	}
 
 	/** spec 文件：只读磁盘 / classpath，框架绝不写。 */
-	private SqlFile loadSpec(String datasource, String namespace, String table) {
-		String key = key(datasource, namespace, table);
+	private SqlFile loadSpec(String namespace, String table) {
+		String key = key(namespace, table);
 		SqlFile cached = this.specFiles.getIfPresent(key);
 		if (cached != null && !cached.stale()) {
 			return cached;
 		}
 		this.specFiles.invalidate(key);
-		SqlFile loaded = this.specFiles.get(key,
-				ignored -> loadSpecFile(datasource, namespace, table));
-		return loaded == null ? emptyFile(describeSpec(datasource, namespace, table)) : loaded;
+		SqlFile loaded = this.specFiles.get(key, ignored -> loadSpecFile(namespace, table));
+		return loaded == null ? emptyFile(describeSpec(namespace, table)) : loaded;
 	}
 
-	private SqlFile loadSpecFile(String datasource, String namespace, String table) {
-		Source source = locate(specTargets(datasource, namespace, table), describeSpec(datasource, namespace, table));
+	private SqlFile loadSpecFile(String namespace, String table) {
+		Source source = locate(specTargets(namespace, table), describeSpec(namespace, table));
 		if (source.content() == null) {
-			for (String resource : this.directories.specXmlResources(datasource, namespace, table)) {
+			for (String resource : this.directories.specXmlResources(namespace, table)) {
 				Source classpath = readClasspath(resource);
 				if (classpath.content() != null) {
 					source = classpath;
@@ -347,26 +346,26 @@ public final class MetaSqlFileStore {
 	// ------------------------------------------------------------------
 
 	/** 该表 auto 文件解析到的来源（磁盘路径或 classpath 资源），诊断用。 */
-	public String location(String datasource, String namespace, String table) {
-		SqlFile cached = this.autoFiles.getIfPresent(key(datasource, namespace, table));
-		return cached == null ? describeAuto(datasource, namespace, table) : cached.location();
+	public String location(String namespace, String table) {
+		SqlFile cached = this.autoFiles.getIfPresent(key(namespace, table));
+		return cached == null ? describeAuto(namespace, table) : cached.location();
 	}
 
 	/** spec 文件实际路径（未加载时给出预期磁盘路径）。 */
-	public String specLocation(String datasource, String namespace, String table) {
-		SqlFile cached = this.specFiles.getIfPresent(key(datasource, namespace, table));
-		return cached == null ? describeSpec(datasource, namespace, table) : cached.location();
+	public String specLocation(String namespace, String table) {
+		SqlFile cached = this.specFiles.getIfPresent(key(namespace, table));
+		return cached == null ? describeSpec(namespace, table) : cached.location();
 	}
 
 	/** spec 文件落盘路径；纯内存 / 只读模式返回 {@code null}。 */
-	public String specFile(String datasource, String namespace, String table) {
-		Path target = specTarget(datasource, namespace, table);
+	public String specFile(String namespace, String table) {
+		Path target = specTarget(namespace, table);
 		return target == null ? null : target.toString();
 	}
 
 	/** 丢掉一张表的两份解析结果，下次访问重新读盘。 */
-	public void refresh(String datasource, String namespace, String table) {
-		String key = key(datasource, namespace, table);
+	public void refresh(String namespace, String table) {
+		String key = key(namespace, table);
 		this.autoFiles.invalidate(key);
 		this.specFiles.invalidate(key);
 	}
@@ -394,22 +393,22 @@ public final class MetaSqlFileStore {
 	// 文件寻址 / IO
 	// ------------------------------------------------------------------
 
-	private Path autoTarget(String datasource, String namespace, String table) {
-		Path directory = this.directories.autoXmlDirectory(datasource, namespace);
+	private Path autoTarget(String namespace, String table) {
+		Path directory = this.directories.autoXmlDirectory(namespace);
 		return directory == null ? null : directory.resolve(safe(table) + ".xml");
 	}
 
-	private Path specTarget(String datasource, String namespace, String table) {
-		Path directory = this.directories.specXmlDirectory(datasource, namespace);
+	private Path specTarget(String namespace, String table) {
+		Path directory = this.directories.specXmlDirectory(namespace);
 		return directory == null ? null : directory.resolve(safe(table) + ".xml");
 	}
 
-	private List<Path> autoTargets(String datasource, String namespace, String table) {
-		return targets(this.directories.autoXmlDirectories(datasource, namespace), table);
+	private List<Path> autoTargets(String namespace, String table) {
+		return targets(this.directories.autoXmlDirectories(namespace), table);
 	}
 
-	private List<Path> specTargets(String datasource, String namespace, String table) {
-		return targets(this.directories.specXmlDirectories(datasource, namespace), table);
+	private List<Path> specTargets(String namespace, String table) {
+		return targets(this.directories.specXmlDirectories(namespace), table);
 	}
 
 	private static List<Path> targets(List<Path> directories, String table) {
@@ -420,23 +419,23 @@ public final class MetaSqlFileStore {
 		return List.copyOf(targets);
 	}
 
-	private String describeAuto(String datasource, String namespace, String table) {
+	private String describeAuto(String namespace, String table) {
 		List<String> locations = new ArrayList<>();
-		for (Path target : autoTargets(datasource, namespace, table)) {
+		for (Path target : autoTargets(namespace, table)) {
 			locations.add(target.toString());
 		}
-		for (String resource : this.directories.autoXmlResources(datasource, namespace, table)) {
+		for (String resource : this.directories.autoXmlResources(namespace, table)) {
 			locations.add("classpath:" + resource);
 		}
 		return String.join(" or ", locations);
 	}
 
-	private String describeSpec(String datasource, String namespace, String table) {
+	private String describeSpec(String namespace, String table) {
 		List<String> locations = new ArrayList<>();
-		for (Path target : specTargets(datasource, namespace, table)) {
+		for (Path target : specTargets(namespace, table)) {
 			locations.add(target.toString());
 		}
-		for (String resource : this.directories.specXmlResources(datasource, namespace, table)) {
+		for (String resource : this.directories.specXmlResources(namespace, table)) {
 			locations.add("classpath:" + resource);
 		}
 		return String.join(" or ", locations);
@@ -553,16 +552,16 @@ public final class MetaSqlFileStore {
 		}
 	}
 
-	private static String key(String datasource, String namespace, String table) {
+	private static String key(String namespace, String table) {
 		if (table == null || table.isBlank()) {
 			throw new MetaSqlException("table name must not be blank");
 		}
-		return segment(datasource) + "/" + segment(namespace) + "/" + table.trim().toLowerCase(Locale.ROOT);
+		return segment(namespace) + "/" + table.trim().toLowerCase(Locale.ROOT);
 	}
 
 	private static String segment(String name) {
 		if (name == null || name.isBlank()) {
-			throw new MetaSqlException("datasource and namespace must not be blank");
+			throw new MetaSqlException("namespace must not be blank");
 		}
 		return MetaDirectories.safeFileName(name.trim());
 	}

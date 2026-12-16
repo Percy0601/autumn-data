@@ -37,8 +37,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * {@code auto/xml} 框架生成的默认语句），生成的文件不污染源码目录。</p>
  *
  * <p><b>SQL 分两份</b>：一张表两份 XML，使用方手写语句在
- * {@code {根}/{数据源}-default/{命名空间}-default/spec/xml/{表名}.xml}（框架只读、绝不覆盖），
- * 框架生成的七条默认语句在 {@code {根}/{数据源}-default/{命名空间}-default/auto/xml/{表名}.xml}
+ * {@code {根}/{命名空间}-default/spec/xml/{表名}.xml}（框架只读、绝不覆盖），
+ * 框架生成的七条默认语句在 {@code {根}/{命名空间}-default/auto/xml/{表名}.xml}
  * （{@code findList/findPage/findOne/findById/save/update/delete}，结构指纹变了整份重写）。
  * 查询条件用「参数实体 + XML 里的 {@code <if>}」，不再有第二套语句库或 Java 侧现拼 SQL。</p>
  *
@@ -53,7 +53,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  *   <li>{@link #autoFileIsRewrittenButSpecStatementsArePreserved()}：表结构变化只重写 auto/xml，
  *       spec/xml 里的自定义语句逐字保留；</li>
  *   <li>{@link #handWrittenMapperFileDrivesDynamicSql()}：classpath 里的手写文件
- *       {@code meta-data/default-default/default-default/spec/xml/demo_order.xml} 直接生效。</li>
+ *       {@code meta-data/spec/xml/demo_order.xml} 直接生效。</li>
  * </ul>
  */
 @SpringBootTest(classes = UsingApplication.class)
@@ -192,7 +192,7 @@ class MetaMapperXmlUsingTest {
 		assertThat(read(specFile)).contains("id=\"highValue\"").doesNotContain("id=\"findOne\"");
 		assertThat(client.statementIds(DYN)).containsAll(MetaMapper.DEFAULT_STATEMENT_IDS);
 
-		// 多数据源 / 业务划分：of(池, 命名空间) 把边界固定在客户端句柄上，各自一份语句文件
+		// 业务划分：of(池, 命名空间) 把命名空间固定在客户端句柄上，各自一份语句文件；池名不参与路径
 		MetaMapperClient erp = MetaMapper.of(MetaMapper.engine().defaultPoolName(), "erp");
 		assertThat(erp.poolName()).isEqualTo(MetaMapper.engine().defaultPoolName());
 		assertThat(erp.namespace()).isEqualTo("erp");
@@ -273,7 +273,7 @@ class MetaMapperXmlUsingTest {
 	}
 
 	/**
-	 * ④ 语句来自 classpath 的 {@code meta-data/default-default/default-default/spec/xml/demo_order.xml}：
+	 * ④ 语句来自 classpath 的 {@code meta-data/spec/xml/demo_order.xml}：
 	 * 手写文件命中后不再落盘生成，动态 SQL 的写法全在 XML 里，七条默认语句在内存补齐。
 	 */
 	@Test
@@ -424,18 +424,18 @@ class MetaMapperXmlUsingTest {
 		return rows.stream().map(row -> row.getString("order_no")).toList();
 	}
 
-	/** 使用方手写语句目录 = {语句根}/{数据源}/{命名空间}/spec/xml，框架只读、绝不覆盖。 */
+	/** 使用方手写语句目录 = {语句根}/{命名空间}-default/spec/xml，框架只读、绝不覆盖。 */
 	private Path statementDirectory() {
 		return statementDirectory(MetaMapper.DEFAULT_NAMESPACE);
 	}
 
 	private Path statementDirectory(String namespace) {
-		return MetaDirectories.of(META_DIRECTORY).specXmlDirectory("default", namespace);
+		return MetaDirectories.of(META_DIRECTORY).specXmlDirectory(namespace);
 	}
 
-	/** 框架生成的默认语句目录 = {语句根}/{数据源}/{命名空间}/auto/xml。 */
+	/** 框架生成的默认语句目录 = {语句根}/{命名空间}-default/auto/xml。 */
 	private Path autoDirectory(String namespace) {
-		return MetaDirectories.of(META_DIRECTORY).autoXmlDirectory("default", namespace);
+		return MetaDirectories.of(META_DIRECTORY).autoXmlDirectory(namespace);
 	}
 
 	/** 生成的文件名跟着元数据里的表名大小写走（H2 是大写、MySQL 习惯小写），这里按忽略大小写找。 */

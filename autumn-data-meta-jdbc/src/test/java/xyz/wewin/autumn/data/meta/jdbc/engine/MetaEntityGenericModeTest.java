@@ -93,7 +93,7 @@ class MetaEntityGenericModeTest {
 		assertThat(client.findPage("generic_order", params(), Pageable.of(0, 1)).total()).isEqualTo(2);
 		assertThat(client.findList("generic_order", params("status", 3)))
 				.extracting(item -> item.getString("order_no")).containsExactly("G001");
-		assertThat(Files.exists(directories.autoXmlDirectory("test", "default")
+		assertThat(Files.exists(directories.autoXmlDirectory("default")
 				.resolve("generic_order.xml"))).isTrue();
 	}
 

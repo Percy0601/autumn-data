@@ -135,16 +135,16 @@ class MetaResultTypeTest {
 					+ "('A1', 10.50, 1), ('A2', 20.00, 2)");
 		}
 
-		write(this.root.resolve("test-default/default-default/spec/PUBLIC/DEMO_ORDER.json"), DEMO_ORDER);
-		write(this.root.resolve("test-default/default-default/spec/xyz/wewin/autumn/data/meta/jdbc/engine/view/"
-				+ "MetaOrder.json"), META_ORDER);
-		write(MetaDirectories.of(this.root.toString()).specXmlDirectory("test", "default").resolve("form_order.xml"),
+		// 命名空间是 default：定义和语句都落在根下，不再套 -default 目录
+		write(this.root.resolve("spec/PUBLIC/DEMO_ORDER.json"), DEMO_ORDER);
+		write(this.root.resolve("spec/xyz/wewin/autumn/data/meta/jdbc/engine/view/MetaOrder.json"), META_ORDER);
+		write(MetaDirectories.of(this.root.toString()).specXmlDirectory("default").resolve("form_order.xml"),
 				STATEMENTS);
 
 		this.connectionSource = new PerThreadConnectionSource(() -> new JdbcConnectionSource(this.dataSource));
 		AutumnJdbc jdbc = new AutumnJdbc(this.connectionSource, new H2Dialect(), FetchPolicy.defaults());
 		MetaDirectories directories = MetaDirectories.of(this.root.toString());
-		MetaModelStore models = new MetaModelStore(directories, "test", "default", false, 1000,
+		MetaModelStore models = new MetaModelStore(directories, "default", false, 1000,
 				getClass().getClassLoader());
 		MetaTableRegistry registry = new MetaTableRegistry(this.dataSource, new H2Dialect(),
 				Set.of("deleted_flag"), models, 1000);

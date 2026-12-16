@@ -11,14 +11,17 @@
 
 ## 目录约定
 
-**单数据源是主路径**：数据源与命名空间都是 `default`（默认作用域）时，文件直接落在根下，不套任何
-`-default` 目录。绝大多数应用只需这一层：
+**路径里没有数据源**：数据源只是连接（读写池、主从池），连的是同一套库；语句 XML、MetaClass JSON、VO
+描述的都是「表结构 + 业务语义」，与连哪个池无关。目录只按**命名空间**分层，于是读池和写池共用
+同一份文件、同一份解析结果，也不会落出多份内容相同的产物。
+
+**默认命名空间是主路径**：文件直接落在根下，不套任何 `-default` 目录。绝大多数应用只需这一层：
 
 ```
 {root}/
   spec/
-    {namespace}/{表名}.json  实体类定义（规范布局：namespace 与类名分开，等价于包路径）
-    {表名}.json             兼容布局
+    {包路径}/{表名}.json     实体类定义（规范布局：namespace 与类名分开，等价于包路径）
+    {表名}.json              兼容布局
     xml/{表名}.xml           手写 SQL（使用方资产；框架只读、绝不覆盖）
     vo/                      使用方自建 VO 的约定位置（框架不读写）
   auto/
@@ -26,15 +29,19 @@
     entity/                  保留目录，统一 MetaClass 后不再生成实体源码
 ```
 
-**多数据源 / 业务划分是退路**：数据源或命名空间非 `default` 时才分层，目录带 `-default` 后缀
-（`default` → `default-default`，已带不重复加）：
+**业务划分按命名空间分层**：命名空间非 `default` 时只多一层，后缀固定 `-default`
+（已带后缀不重复加，`erp` → `erp-default`）：
 
 ```
-{root}/{数据源}-default/{命名空间}-default/{spec,auto}/...
+{root}/{命名空间}-default/{spec,auto}/...
 ```
 
-默认作用域的**读链同时兼容旧的两级布局** `{root}/default-default/default-default/...`：升级前落盘的
-spec / auto 文件仍读得到，但不再写入旧位置。
+`-default` 后缀顺带把作用域目录和根下固定的 `spec` / `auto` 隔开：命名空间恰好叫 `spec` 时，
+它是 `{root}/spec-default/`，不会和默认命名空间的 `spec/` 撞在一起。
+
+旧的两级 `{root}/{数据源}-default/{命名空间}-default/...` **不再读取**：数据源已经不在路径里，
+那一层无法推导。升级时把文件搬到新位置即可——默认命名空间搬到根下，业务命名空间保留
+`{命名空间}-default/` 这一层。
 
 - `root` 是一条**读链**，遵循**约定优于配置**：不配置（配置值就是默认的 `meta-data`）时走约定链
   **`/opt/meta-data` > 工程内 `meta-data` > classpath**（classpath 永远最后、只读）；
@@ -43,14 +50,14 @@ spec / auto 文件仍读得到，但不再写入旧位置。
   写文件落第一个可写目录根（classpath 从不写；`/opt` 可写时框架同样往里落生成物）。
 - `autumn.data.meta.mapper.meta-directory` 可以配置多个根（逗号 / 分号 / 换行分隔），条目可写普通路径或
   `classpath:meta-data`；**声明顺序即优先级**；空串表示纯内存（不读盘、不读 classpath、不写盘）。
-- `MetaDirectories.of(...)` 与 `resolve(...)` 完全等价，所有入口共用同一条读链（不再有严格模式）。
+- `MetaDirectories.of(...)` 与 `resolve(...)` 完全等价，所有入口共用同一条读链。
 - 系统目录位置可用 `-Dautumn.data.meta.system-root=/path` 覆盖（测试 / 非常规部署用）。
-- 默认 classpath 资源根是 `meta-data`；默认作用域手写语句从 `classpath:meta-data/spec/xml/{表名}.xml`
-  读取（并兼容 `classpath:meta-data/default-default/default-default/spec/xml/{表名}.xml`），非默认作用域
-  从 `classpath:meta-data/{数据源}-default/{命名空间}-default/spec/xml/{表名}.xml` 读取。
+- 默认 classpath 资源根是 `meta-data`：默认命名空间从 `classpath:meta-data/spec/xml/{表名}.xml` 读，
+  业务命名空间从 `classpath:meta-data/{命名空间}-default/spec/xml/{表名}.xml` 读。
 - `spec` 归使用方，`auto` 归框架；**SQL 同 id 时 spec 覆盖 auto**，因此可以换掉任何一条默认语句。
-- `MetaMapper.of(池, 命名空间)` 把两层边界固定在客户端句柄上；`of("tenant-a", "erp")` 对应
-  `{root}/tenant-a-default/erp-default/`。单数据源无需调用它，静态门面默认走 `default`。
+- `MetaMapper.of(池, 命名空间)` 把连接与业务边界固定在客户端句柄上；**池名只决定连哪台库，不进路径**，
+  `of("read-pool", "erp")` 与 `of("write-pool", "erp")` 共用 `{root}/erp-default/` 下的同一份语句。
+  单数据源无需调用它，静态门面默认走 `default`。
 
 ## 实体：一份 JSON 就是一个类定义
 
@@ -59,7 +66,7 @@ spec / auto 文件仍读得到，但不再写入旧位置。
 `spec/PUBLIC/DEMO_ORDER.json`，`com.acme.sales.Order` ↔ `spec/com/acme/sales/Order.json`。
 旧的扁平布局 `spec/{表名}.json` 仍兼容读取，但只有在文件里声明的 `namespace + name` 与请求全称一致时才算命中，
 避免「同名不同包」被误认。框架生成模板时写规范布局。完整可复制示例：
-[`docs/examples/meta-data/example-default/example-default/spec/DEMO_ORDER.json`](examples/meta-data/example-default/example-default/spec/DEMO_ORDER.json)。
+[`docs/examples/meta-data/example-default/spec/DEMO_ORDER.json`](examples/meta-data/example-default/spec/DEMO_ORDER.json)。
 
 全称的每一段**不要求是合法 Java 标识符**（`-`、`$`、数字开头都可以，贴合运行期建表的真实表名 / schema），
 但仍必须是全称（至少两段、段内不含路径分隔符 / 空白 / Windows 非法字符、不允许空段）；
@@ -94,8 +101,7 @@ spec / auto 文件仍读得到，但不再写入旧位置。
 | 其余属性键 | `typeName` / `sqlTypeName` / `nullable` / `primaryKey` / `autoIncrement` / `defaultValue` |
 
 合并规则：**定义里写了的键以定义为准，没写的键从 `DatabaseMetaData` 补齐**；定义里声明但库里没有的列
-会被忽略并告警。文件按时长 / 大小缓存，改完下一次访问自动生效。定义文件按「数据源池的 default 命名空间」
-读取，同一池的其它命名空间视图共享同一份实体定义（SQL 则按各自命名空间独立寻址）。
+会被忽略并告警。文件按时长 / 大小缓存，改完下一次访问自动生效。定义文件按命名空间读取：同一命名空间下，读池与写池共享同一份实体定义与同一份语句。
 
 读出来的行是普通 `MetaClass`，但类型描述完整：
 
@@ -156,7 +162,7 @@ Page<OrderView> page = MetaMapper.selectPage("form_order", "orderView", params, 
 
 完整可复制示例（覆盖 `<sql>/<include>`、`<resultMap>`、`<if>/<where>/<trim>/<foreach>/<choose>`、
 `${table}`、`#{}`、`changed('col')`、默认语句覆盖）：
-[`docs/examples/meta-data/.../spec/xml/DEMO_ORDER.xml`](examples/meta-data/example-default/example-default/spec/xml/DEMO_ORDER.xml)。
+[`docs/examples/meta-data/.../spec/xml/DEMO_ORDER.xml`](examples/meta-data/example-default/spec/xml/DEMO_ORDER.xml)。
 
 `auto/xml/{表名}.xml` 是框架生成的完整文档，文件头带指纹：
 
@@ -255,7 +261,7 @@ MetaClass rebuilt = client.reload("form_order");     // 清完立即回读元数
 | `MetaTableRegistry` 表快照 / 手工覆盖 | 表名 | `table-cache-size`（10000） |
 | `MetaEntityRegistry` 实体模型 | 表名 + 结构指纹 | `table-cache-size` |
 | `MetaModelStore` JSON 定义 | 文件 + 时间戳 | `table-cache-size` |
-| `MetaSqlFileStore` auto / spec / 默认模板 | 数据源 / 命名空间 / 表、结构指纹 | `statement-cache-size`（1000） |
+| `MetaSqlFileStore` auto / spec / 默认模板 | 命名空间 / 表、结构指纹 | `statement-cache-size`（1000） |
 | `MetaPlanCache` 执行计划 | 形状指纹 + SQL 文本 | `table-cache-size` |
 | `MetaMapperEngine` 池客户端 | 池名 | `table-cache-size` |
 
@@ -291,6 +297,6 @@ Spring Boot 集成在 `autumn-data-jdbc-spring-boot-starter`：`SpringConnection
 - 上层用法：`autumn-data-jdbc-spring-boot-starter-using` 的 `MetaMapperXmlUsingTest`（spec / auto 分工、
   手写文件不改写、结构变化只重写 auto、classpath 手写语句、删除语义、注入边界）与
   `MetaDataControllerTest`（HTTP 端到端）；
-- 工作目录产物：`target/autumn-meta/{数据源}-default/{命名空间}-default/{spec,auto}/`。
+- 工作目录产物：`target/autumn-meta/{spec,auto}/`（默认命名空间）或 `target/autumn-meta/{命名空间}-default/{spec,auto}/`。
 
 跑法：`mvn -B clean test`。

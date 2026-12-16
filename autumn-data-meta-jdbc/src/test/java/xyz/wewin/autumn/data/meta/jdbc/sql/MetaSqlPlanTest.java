@@ -200,7 +200,7 @@ class MetaSqlPlanTest {
 
 	private Path statementFile() {
 		return MetaDirectories.of(this.workDirectory.toString())
-				.specXmlDirectory("test", "default").resolve("form_order.xml");
+				.specXmlDirectory("default").resolve("form_order.xml");
 	}
 
 	private static MetaClass params(Object... nameValues) {

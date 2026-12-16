@@ -29,7 +29,10 @@ import xyz.wewin.autumn.data.meta.jdbc.support.MetaClassNames;
 import xyz.wewin.autumn.data.meta.jdbc.support.MetaDirectories;
 
 /**
- * 实体定义仓库：{@code {根}/{ds}-default/{ns}-default/spec/...}。
+ * 实体定义仓库：{@code {根}/{命名空间}-default/spec/...}（默认命名空间扁平到 {@code {根}/spec/...}）。
+ *
+ * <p>定义里描述的是表结构、列类型与业务语义，与连哪个数据源无关，所以目录只按命名空间分层，
+ * 读写池共用同一份定义。</p>
  *
  * <p>数据库元数据是事实，这份 JSON 是使用方对事实的<b>解释</b>：列的 Java 类型、谁是主键、
  * 哪个是逻辑删除列、投影顺序都可以在这里定下来而不用改表。合并规则是
@@ -85,17 +88,16 @@ public final class MetaModelStore {
 	 * 读链构造：按 {@link MetaDirectories} 的根顺序读定义，写落第一个可写根。
 	 *
 	 * @param directories   读链
-	 * @param datasource    数据源段
 	 * @param namespace     命名空间段
 	 * @param generateFiles 缺失时是否生成模板
 	 * @param maximumSize   定义条目上限
 	 * @param classLoader   读 classpath 定义用；{@code null} 时取线程上下文加载器
 	 */
-	public MetaModelStore(MetaDirectories directories, String datasource, String namespace, boolean generateFiles,
-			int maximumSize, ClassLoader classLoader) {
-		this(directories == null ? List.of() : directories.specDirectories(datasource, namespace),
-				directories == null ? List.of() : directories.specClasspathPrefixes(datasource, namespace),
-				directories == null ? null : directories.specDirectory(datasource, namespace), generateFiles,
+	public MetaModelStore(MetaDirectories directories, String namespace, boolean generateFiles, int maximumSize,
+			ClassLoader classLoader) {
+		this(directories == null ? List.of() : directories.specDirectories(namespace),
+				directories == null ? List.of() : directories.specClasspathPrefixes(namespace),
+				directories == null ? null : directories.specDirectory(namespace), generateFiles,
 				maximumSize, classLoader);
 	}
 

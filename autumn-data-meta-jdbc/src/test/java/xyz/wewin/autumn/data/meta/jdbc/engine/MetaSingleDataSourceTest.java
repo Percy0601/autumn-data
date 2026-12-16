@@ -21,7 +21,9 @@ import xyz.wewin.autumn.data.meta.jdbc.support.MetaDirectories;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * 单数据源主路径：零池名引导 + 默认作用域目录扁平 + 旧两级 -default 布局读兼容。
+ * 单数据源主路径：零池名引导 + 默认命名空间目录扁平 + 业务命名空间分层。
+ *
+ * <p>路径里没有数据源：读写池连的是同一套库，语句、定义、VO 都按命名空间寻址。</p>
  */
 class MetaSingleDataSourceTest {
 
@@ -48,41 +50,41 @@ class MetaSingleDataSourceTest {
 		assertThat(row.get("id")).isNotNull();
 		assertThat(MetaMapper.findById("single_order", row.get("id"))).isPresent();
 
-		// 默认作用域：auto 文件落在扁平的 {root}/auto/xml，不再套 -default 两层
+		// 默认命名空间：auto 文件落在扁平的 {root}/auto/xml，不套 -default
 		Path auto = Path.of(MetaMapper.ensureStatementFile("single_order"));
 		assertThat(auto).isRegularFile();
 		assertThat(auto).startsWith(this.root.resolve("auto").resolve("xml"));
-		assertThat(this.root.resolve("default-default")).doesNotExist();
 	}
 
 	@Test
-	void defaultScopeReadsLegacyTwoLevelLayout() throws Exception {
+	void businessNamespaceReadsLayeredDirectories() throws Exception {
 		JdbcDataSource dataSource = dataSource();
 		createTable(dataSource);
 
-		// spec 语句放在旧的两级 -default 布局里
-		Path legacy = this.root.resolve("default-default").resolve("default-default")
-				.resolve("spec").resolve("xml").resolve("single_order.xml");
-		Files.createDirectories(legacy.getParent());
-		Files.writeString(legacy, """
+		// 业务命名空间 erp：语句落在 {根}/erp-default/spec/xml，与池名无关
+		Path spec = this.root.resolve("erp-default").resolve("spec").resolve("xml").resolve("single_order.xml");
+		Files.createDirectories(spec.getParent());
+		Files.writeString(spec, """
 				<mapper namespace="single">
 				    <select id="byNo">SELECT order_no FROM single_order WHERE order_no = #{order_no}</select>
 				</mapper>
 				""", StandardCharsets.UTF_8);
 
-		MetaMapper.install(dataSource, options());
-		assertThat(MetaMapper.statementIds("single_order")).contains("byNo");
-		assertThat(MetaMapper.selectList("single_order", "byNo", params("order_no", "none"))).isEmpty();
+		MetaMapperEngine engine = MetaMapperEngine.of(dataSource, options());
+		MetaMapperClient client = engine.client(MetaMapperEngine.DEFAULT_POOL_NAME, "erp");
+		assertThat(client.statementIds("single_order")).contains("byNo");
+		assertThat(client.selectList("single_order", "byNo", params("order_no", "none"))).isEmpty();
 	}
 
 	@Test
-	void explicitPoolStillUsesLayeredDirectories() {
-		// 非默认作用域维持分层，退路不受扁平化影响
+	void directoriesLayOutByNamespaceOnly() {
 		MetaDirectories directories = MetaDirectories.of(this.root.toString());
-		assertThat(directories.specXmlDirectory("default", "default")).isEqualTo(this.root.resolve("spec").resolve("xml"));
-		assertThat(directories.specXmlDirectory("tenant-a", "erp"))
-				.isEqualTo(this.root.resolve("tenant-a-default").resolve("erp-default")
-						.resolve("spec").resolve("xml"));
+		assertThat(directories.specXmlDirectory("default")).isEqualTo(this.root.resolve("spec").resolve("xml"));
+		assertThat(directories.specXmlDirectory("erp"))
+				.isEqualTo(this.root.resolve("erp-default").resolve("spec").resolve("xml"));
+		// -default 后缀把业务命名空间和根下的固定目录 spec / auto 隔开，不会撞
+		assertThat(directories.specXmlDirectory("spec"))
+				.isEqualTo(this.root.resolve("spec-default").resolve("spec").resolve("xml"));
 	}
 
 	private MetaMapperOptions options() {

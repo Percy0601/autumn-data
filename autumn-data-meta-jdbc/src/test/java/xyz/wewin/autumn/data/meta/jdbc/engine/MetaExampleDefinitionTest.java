@@ -55,9 +55,9 @@ class MetaExampleDefinitionTest {
 					+ "ORDER_NO VARCHAR(32) NOT NULL, AMOUNT DECIMAL(12,2))");
 		}
 
-		// JSON 定义目录与 XML 示例是同一份文件：classpath 里的 spec/xml，框架只读。
+		// JSON 定义与 XML 示例同一份文件：classpath 里的 {命名空间}-default/spec，框架只读。
 		URL definition = getClass().getClassLoader()
-				.getResource("meta-data/example-default/example-default/spec/DEMO_ORDER.json");
+				.getResource("meta-data/example-default/spec/DEMO_ORDER.json");
 		Path specDirectory = Paths.get(definition.toURI()).getParent();
 		MetaModelStore models = new MetaModelStore(specDirectory, false, 16);
 		this.registry = new MetaTableRegistry(dataSource, new H2Dialect(), Set.of(), models, 100);

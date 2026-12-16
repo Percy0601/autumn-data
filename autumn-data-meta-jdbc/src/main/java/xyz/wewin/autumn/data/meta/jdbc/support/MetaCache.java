@@ -42,7 +42,7 @@ import java.util.function.Predicate;
 public interface MetaCache<K, V> {
 
 	/** 默认缓存上限：一万张表。 */
-	int DEFAULT_MAXIMUM_SIZE = 100;
+	int DEFAULT_MAXIMUM_SIZE = 10_000;
 
 	/** 命中返回值并记一次访问；未命中返回 {@code null}。 */
 	V getIfPresent(K key);

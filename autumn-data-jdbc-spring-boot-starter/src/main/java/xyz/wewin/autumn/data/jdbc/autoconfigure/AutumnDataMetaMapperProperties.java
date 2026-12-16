@@ -30,7 +30,8 @@ public class AutumnDataMetaMapperProperties {
 			Set.of("deleted_flag", "del_flag", "is_deleted"));
 
 	/**
-	 * 动态层工作根配置；其下按 {@code {数据源}-default/{命名空间}-default/{spec,auto}} 分层：
+	 * 动态层工作根配置；其下只按 {@code {命名空间}-default/{spec,auto}} 分层（默认命名空间扁平到根下），
+	 * 不按数据源分层：读写池连的是同一套库，共用同一份文件。
 	 * {@code spec/} 放实体定义 JSON 与手写语句 XML（使用方资产，框架只读），
 	 * {@code auto/xml} 放框架生成的默认语句。支持逗号 / 分号分隔多根与 {@code classpath:} 前缀。
 	 * 约定优于配置：值为默认 {@code meta-data} 时走

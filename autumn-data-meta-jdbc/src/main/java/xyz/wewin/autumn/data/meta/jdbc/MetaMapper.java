@@ -20,9 +20,10 @@ import xyz.wewin.autumn.data.meta.jdbc.sql.MetaSqlGenerator;
 /**
  * 动态表 CRUD 的静态门面，读写的操作对象一律是 {@link MetaClass}。
  *
- * <p><b>SQL 只有一个来源：XML 语句文件。</b>一张表两份文件，单数据源默认作用域路径
- * {@code {根}/{spec|auto}/xml/{表名}.xml}（兼容旧的 {@code {根}/{数据源}-default/{命名空间}-default/...}），
- * 多数据源为 {@code {根}/{数据源}-default/{命名空间}-default/{spec|auto}/xml/{表名}.xml}，语法与 MyBatis 一致
+ * <p><b>SQL 只有一个来源：XML 语句文件。</b>一张表两份文件：默认命名空间是
+ * {@code {根}/{spec|auto}/xml/{表名}.xml}，业务命名空间是
+ * {@code {根}/{命名空间}-default/{spec|auto}/xml/{表名}.xml}；路径里没有数据源，读写池共用同一份语句。
+ * 语法与 MyBatis 一致
  * （{@code #{}} 绑定、{@code ${}} 标识符、{@code <if>/<where>/<trim>/<foreach>/<choose>}、
  * {@code <sql>/<include>}、{@code <resultMap>}）。框架在 auto 文件里按表结构生成七条默认语句：</p>
  *
@@ -66,7 +67,7 @@ import xyz.wewin.autumn.data.meta.jdbc.sql.MetaSqlGenerator;
  * Page<MetaClass> page = MetaMapper.findPage("form_order", query, Pageable.of(0, 20));
  *
  * MetaMapper.delete(order);                                 // 执行 XML 里的 delete 语句
- * MetaMapper.of("tenant-a", "erp").findById("form_order", 1L);   // 绑定数据源 + 命名空间
+ * MetaMapper.of("read-pool", "erp").findById("form_order", 1L);   // 池决定连接，命名空间决定语句文件
  * }</pre>
  *
  * <p>默认池直接用静态方法；多数据源 / 业务划分用 {@link #of(String, String)} 把「哪个库、哪个命名空间」
@@ -75,7 +76,7 @@ import xyz.wewin.autumn.data.meta.jdbc.sql.MetaSqlGenerator;
  */
 public final class MetaMapper {
 
-	/** 默认命名空间：语句落在 {@code {根}/{数据源}/default/{表名}.xml}。 */
+	/** 默认命名空间：语句落在 {@code {根}/spec|auto/xml/{表名}.xml}（扁平根）。 */
 	public static final String DEFAULT_NAMESPACE = MetaSqlFileStore.DEFAULT_NAMESPACE;
 
 	/** 框架自动生成的七条默认语句 id。 */
@@ -117,7 +118,7 @@ public final class MetaMapper {
 		return engine().client(poolName);
 	}
 
-	/** 指定「数据源池 + 命名空间」的绑定客户端：业务划分或包名称可以各有一套语句文件。 */
+	/** 指定「数据源池 + 命名空间」的绑定客户端：池决定连接，命名空间决定语句文件。 */
 	public static MetaMapperClient of(String poolName, String namespace) {
 		return engine().client(poolName, namespace);
 	}

@@ -3,6 +3,22 @@
 本文收录 README 精简前的开发进度清单（迁移于 2026-11-23），保留当时的实现细节与技术取舍。
 当前能力以 [README.md](../README.md) 与 [docs/meta-dynamic-crud.md](meta-dynamic-crud.md) 为准。
 
+## 2026-12-16 目录去掉数据源层
+
+- [x] 动态层寻址只剩**命名空间 + 表**：数据源是连接维度（读写池、主从池连同一套库），
+      `spec/xml`、`auto/xml`、`spec/{包路径}.json` 不该按池分目录。`MetaDirectories` 删掉
+      `datasourceSegment` / `isDefaultScope`，改名 `isDefaultNamespace`；`MetaSqlFileStore`、
+      `MetaModelStore`、`MetaMapperClient` 的 `datasource` 参数一并去掉。
+- [x] 新布局：默认命名空间 `{root}/spec|auto/...`（扁平），业务命名空间 `{root}/{命名空间}-default/spec|auto/...`。
+      `-default` 后缀保留，用来把作用域目录和根下固定的 `spec` / `auto` 隔开。
+- [x] **破坏性**：旧的两级 `{root}/{数据源}-default/{命名空间}-default/...` 不再读取（数据源不在路径里，
+      那一层无法推导）。升级时把文件搬到新位置：默认命名空间搬到根下，业务命名空间保留 `{命名空间}-default/`。
+- [x] 收益：读池与写池共用同一份语句文件与同一份解析结果（此前按池名做缓存 key，同表读池写池各解析一遍）。
+- [x] 清理：删掉未被调用的 `rootDirectory()`、`specVoDirectory()`、`specXmlResource` / `autoXmlResource`
+      与旧布局读兼容分支；`MetaCache.DEFAULT_MAXIMUM_SIZE` 从 100 恢复为文档与测试约定的 10 000。
+- [x] 测试资源同步迁移（`meta-data/{命名空间}-default/spec`、`meta-data/spec`），README / docs 目录章节重写；
+      meta-jdbc 114 例、starter 48 例、starter-using 10 例全过。
+
 ## 2026-12-02 事务演示端点与 GraalVM native 实测
 
 - [x] `starter-using` 新增 `MetaTransactionService`（独立 Bean，`@Transactional` 走代理）：

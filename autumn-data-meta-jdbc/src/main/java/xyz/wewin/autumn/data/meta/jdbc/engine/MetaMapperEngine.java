@@ -27,7 +27,7 @@ import xyz.wewin.autumn.data.meta.jdbc.support.MetaDirectories;
  * 动态查询引擎：按池名懒建并缓存 {@link MetaMapperClient}。
  *
  * <p><b>单数据源是主路径</b>：{@link #of(DataSource)} / {@link #of(DataSource, MetaMapperOptions)}
- * 一行装配，池名固定为 {@link #DEFAULT_POOL_NAME}、目录落在扁平的默认作用域，不必先注册数据源、
+ * 一行装配，池名固定为 {@link #DEFAULT_POOL_NAME}、目录落在扁平的默认命名空间，不必先注册数据源、
  * 也不必给池起名。多数应用到此为止。</p>
  *
  * <p>引擎本身是实例对象（静态门面只持有一个 {@code volatile} 引用），因此多数据源、测试时的
@@ -44,7 +44,7 @@ import xyz.wewin.autumn.data.meta.jdbc.support.MetaDirectories;
  */
 public final class MetaMapperEngine {
 
-	/** 单数据源默认池名：零池名引导入口用它，目录也随之落在扁平的默认作用域。 */
+	/** 单数据源默认池名：零池名引导入口用它，语句目录随之落在扁平的默认命名空间。 */
 	public static final String DEFAULT_POOL_NAME = "default";
 
 	private final String defaultPoolName;
@@ -208,11 +208,12 @@ public final class MetaMapperEngine {
 		AutumnJdbc jdbc = new AutumnJdbc(connectionSource, dialect, options.fetchPolicy());
 		MetaDirectories directories = options.directories();
 		String namespace = MetaSqlFileStore.DEFAULT_NAMESPACE;
-		MetaModelStore models = new MetaModelStore(directories, poolName, namespace, options.generateFiles(),
+		MetaModelStore models = new MetaModelStore(directories, namespace, options.generateFiles(),
 				options.tableCacheSize(), MetaMapperEngine.class.getClassLoader());
 		MetaTableRegistry registry = new MetaTableRegistry(dataSource, dialect, options.logicDeleteColumns(),
 				models, options.tableCacheSize());
-		// 唯一的语句库：auto/xml（框架生成）+ spec/xml（使用方手写），按 数据源/命名空间/表名 寻址。
+		// 唯一的语句库：auto/xml（框架生成）+ spec/xml（使用方手写），按 命名空间/表名 寻址。
+		// 路径里没有池名：读池、写池连的是同一套库，共用同一份语句与同一份解析结果。
 		MetaSqlGenerator generator = new MetaSqlGenerator(dialect);
 		MetaSqlFileStore statements = new MetaSqlFileStore(directories,
 				MetaMapperEngine.class.getClassLoader(), options.statementCacheSize(), generator,
@@ -252,7 +253,7 @@ public final class MetaMapperEngine {
 
 	/**
 	 * 指定池 + 命名空间的客户端：在池客户端上切一个轻量命名空间视图，共享全部注册表与缓存。
-	 * 语句落到 {@code {根}/{数据源}/{命名空间}/{表名}.xml}。
+	 * 语句落到 {@code {根}/{命名空间}-default/{spec|auto}/xml/{表名}.xml}，与池名无关。
 	 */
 	public MetaMapperClient client(String poolName, String namespace) {
 		return client(poolName).forNamespace(namespace);

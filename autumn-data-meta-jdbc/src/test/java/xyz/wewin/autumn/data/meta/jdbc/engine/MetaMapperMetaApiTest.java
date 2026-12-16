@@ -56,7 +56,7 @@ class MetaMapperMetaApiTest {
 
 	private MetaTableRegistry registry;
 
-	/** 语句库根目录：{@code <root>/{数据源}-default/{命名空间}-default/spec|auto/xml/{表}.xml}。 */
+	/** 语句库根目录：{@code <root>/{命名空间}-default/spec|auto/xml/{表}.xml}，默认命名空间扁平。 */
 	@TempDir
 	Path sqlRoot;
 
@@ -95,13 +95,13 @@ class MetaMapperMetaApiTest {
 	@Test
 	void customStatementsArePreservedAndDefaultsAreFilledIn() throws IOException {
 		String handwritten = """
-				<mapper namespace="test/default/form_order">
+				<mapper namespace="default/form_order">
 				    <select id="findByNo">
 				        SELECT id, order_no, status FROM form_order WHERE order_no = #{order_no}
 				    </select>
 				</mapper>
 				""";
-		Path file = write("test", DEFAULT_NAMESPACE, handwritten);
+		Path file = write(DEFAULT_NAMESPACE, handwritten);
 		this.client.save(row("D001", "1.00", 1));
 		this.client.save(row("D002", "2.00", 1));
 
@@ -115,8 +115,8 @@ class MetaMapperMetaApiTest {
 
 	@Test
 	void namespaceIsBoundOnTheClientHandle() throws IOException {
-		write("test", "a", "<mapper namespace=\"a\"><select id=\"tag\">SELECT 'a' AS tag FROM form_order</select></mapper>");
-		write("test", "b", "<mapper namespace=\"b\"><select id=\"tag\">SELECT 'b' AS tag FROM form_order</select></mapper>");
+		write("a", "<mapper namespace=\"a\"><select id=\"tag\">SELECT 'a' AS tag FROM form_order</select></mapper>");
+		write("b", "<mapper namespace=\"b\"><select id=\"tag\">SELECT 'b' AS tag FROM form_order</select></mapper>");
 
 		MetaMapperClient a = this.client.forNamespace("a");
 		MetaMapperClient b = this.client.forNamespace("b");
@@ -150,8 +150,8 @@ class MetaMapperMetaApiTest {
 
 	@Test
 	void customDeleteStatementOverridesTheGeneratedDefault() throws Exception {
-		write("test", DEFAULT_NAMESPACE, """
-				<mapper namespace="test/default/form_order">
+		write(DEFAULT_NAMESPACE, """
+				<mapper namespace="default/form_order">
 				    <delete id="delete">DELETE FROM form_order WHERE id = #{id}</delete>
 				</mapper>
 				""");
@@ -164,7 +164,7 @@ class MetaMapperMetaApiTest {
 
 	@Test
 	void missingStatementIdReportsWhatIsAvailable() throws IOException {
-		write("test", DEFAULT_NAMESPACE, "<mapper namespace=\"x\"><select id=\"myQuery\">SELECT 1 FROM form_order</select></mapper>");
+		write(DEFAULT_NAMESPACE, "<mapper namespace=\"x\"><select id=\"myQuery\">SELECT 1 FROM form_order</select></mapper>");
 
 		assertThatThrownBy(() -> this.client.sqlFor("form_order", "nope", params()))
 				.isInstanceOf(MetaSqlException.class)
@@ -176,7 +176,7 @@ class MetaMapperMetaApiTest {
 
 	@Test
 	void statementTypeMismatchIsRejected() throws IOException {
-		write("test", DEFAULT_NAMESPACE,
+		write(DEFAULT_NAMESPACE,
 				"<mapper namespace=\"x\"><update id=\"findList\">UPDATE form_order SET status = 1</update></mapper>");
 
 		assertThatThrownBy(() -> this.client.findList("form_order", params()))
@@ -212,9 +212,9 @@ class MetaMapperMetaApiTest {
 				ENTITIES, new MetaPlanCache(), 1000, statements);
 	}
 
-	private Path write(String datasource, String namespace, String content) throws IOException {
+	private Path write(String namespace, String content) throws IOException {
 		Path file = MetaDirectories.of(this.sqlRoot.toString())
-				.specXmlDirectory(datasource, namespace).resolve("form_order.xml");
+				.specXmlDirectory(namespace).resolve("form_order.xml");
 		Files.createDirectories(file.getParent());
 		Files.writeString(file, content, StandardCharsets.UTF_8);
 		return file;

@@ -183,16 +183,16 @@ class MetaMapperDynamicTest {
 				ENTITIES, new MetaPlanCache(), 1000, statements);
 	}
 
-	/** 手写语句放在 spec/xml；这里的池名是 test，命名空间是 default。 */
+	/** 手写语句放在 spec/xml；命名空间是 default，路径扁平，与池名无关。 */
 	private Path statementFile() {
 		return MetaDirectories.of(this.xmlDirectory.toString())
-				.specXmlDirectory("test", "default").resolve("form_order.xml");
+				.specXmlDirectory("default").resolve("form_order.xml");
 	}
 
 	/** 框架生成的默认语句放在 auto/xml，与 spec 完全分离。 */
 	private Path autoStatementFile() {
 		return MetaDirectories.of(this.xmlDirectory.toString())
-				.autoXmlDirectory("test", "default").resolve("form_order.xml");
+				.autoXmlDirectory("default").resolve("form_order.xml");
 	}
 
 	@Test
@@ -797,11 +797,11 @@ class MetaMapperDynamicTest {
 
 		MetaSqlFileStore statements = new MetaSqlFileStore(null, getClass().getClassLoader(), 1,
 				new MetaSqlGenerator(new H2Dialect()), false);
-		assertThat(statements.statements("test", "default", x)).containsKey("findList");
-		statements.statements("test", "default", y);
+		assertThat(statements.statements("default", x)).containsKey("findList");
+		statements.statements("default", y);
 		assertThat(statements.size()).isEqualTo(1);
 		// 纯内存模式：淘汰后按结构重新生成默认语句，不落盘、不重写任何文件
-		assertThat(statements.statements("test", "default", x)).containsKey("findList");
+		assertThat(statements.statements("default", x)).containsKey("findList");
 		assertThat(statements.size()).isEqualTo(1);
 	}
 
