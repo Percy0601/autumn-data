@@ -69,3 +69,19 @@ psql -h 127.0.0.1 -U postgres -d autumn_data -f db/schema-postgresql.sql
 方言由 `DialectResolver` 按 `DatabaseMetaData.getDatabaseProductName()` 自动识别
 （`mysql` → `MySqlDialect`，`postgre` → `PostgreSqlDialect`，`h2` → `H2Dialect`），
 也可以在配置里显式写 `autumn.data.jdbc.dialect` 覆盖。
+
+## 学生选课示例（using 模块）
+
+同一个 `autumn_data` 库里另有一组以 `meta_` 前缀的学生选课表（院系 — 教师 — 课程 — 开课 — 选课），
+建在 using 模块自带的 `meta_student` 旁边。脚本不放在本目录：
+
+| 文件 | 说明 |
+| --- | --- |
+| [`student-course-schema.sql`](../autumn-data-jdbc-spring-boot-starter-using/src/main/resources/db/student-course-schema.sql) | 五张表的 DDL，幂等，重复执行安全 |
+| [`student-course-data.sql`](../autumn-data-jdbc-spring-boot-starter-using/src/main/resources/db/student-course-data.sql) | 一次性示例数据 |
+
+```bat
+java -cp "D:\opt\h2\bin\h2-2.5.252.jar" org.h2.tools.RunScript ^
+  -url "jdbc:h2:tcp://localhost:9092/autumn_data;MODE=MySQL;DATABASE_TO_LOWER=TRUE" ^
+  -user sa -password "" -script "autumn-data-jdbc-spring-boot-starter-using\src\main\resources\db\student-course-schema.sql"
+```
