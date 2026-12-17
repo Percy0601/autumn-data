@@ -9,7 +9,7 @@
 	</parent>
 	<artifactId>autumn-data-meta-jdbc</artifactId>
 	<name>autumn-data-meta-jdbc</name>
-	<description>轻量动态 SQL 引擎 + 运行期实体类生成：Mapper XML 复用 autumn-data-common 的方言（动态 SQL 运行期解释执行）；MetaMapper 返回的 MetaClass 是按表结构直接生成 Java 源码、javax.tools 编译加载的实体子类，有真实类型化字段与 getter、逐行映射零反射。方言复用 autumn-data-common，执行层复用 autumn-data-jdbc。</description>
+	<description>轻量动态 SQL 引擎：Mapper XML 复用 autumn-data-common 的方言（动态 SQL 运行期解释执行）；MetaMapper 返回的 MetaClass 是按表结构构造的通用元类，列上带 Java / JDBC 类型、主键与自增信息，逐行映射零反射、零运行期代码生成。方言复用 autumn-data-common，执行层复用 autumn-data-jdbc。</description>
 
 	<properties>
 		<project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>

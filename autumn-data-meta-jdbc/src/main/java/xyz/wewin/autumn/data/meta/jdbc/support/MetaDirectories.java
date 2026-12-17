@@ -21,12 +21,10 @@ import java.util.logging.Logger;
  * <pre>
  * &lt;root&gt;/
  *   spec/
- *     vo/       用户手写 VO 的约定位置（框架不读写）
  *     xml/      用户手写语句：框架只读、绝不覆盖
  *     {包路径}/{表名}.json   MetaClass 定义（包路径布局，优先级高于同目录 {表名}.json）
  *     {表名}.json            兼容旧布局
  *   auto/
- *     entity/   保留目录（统一 MetaClass 后不再生成实体源码）
  *     xml/      框架生成的七条默认语句（指纹变了整份重写）
  * </pre>
  *
@@ -83,7 +81,6 @@ public final class MetaDirectories {
 	public static final String SPEC = "spec";
 	public static final String AUTO = "auto";
 	public static final String XML = "xml";
-	public static final String ENTITY = "entity";
 
 	private static final Logger LOG = Logger.getLogger(MetaDirectories.class.getName());
 
@@ -266,11 +263,6 @@ public final class MetaDirectories {
 		return subDirectories(scopeDirectories(namespace), SPEC, null);
 	}
 
-	/** 实体源码的保留目录；统一 MetaClass 后框架不再写这里。 */
-	public Path autoEntityDirectory(String namespace) {
-		return subDirectory(scopeDirectory(namespace), AUTO, ENTITY);
-	}
-
 	/** 框架生成的默认语句目录（写点）。 */
 	public Path autoXmlDirectory(String namespace) {
 		return subDirectory(scopeDirectory(namespace), AUTO, XML);
@@ -279,11 +271,6 @@ public final class MetaDirectories {
 	/** 框架生成的默认语句目录（全部读根，按优先级）。 */
 	public List<Path> autoXmlDirectories(String namespace) {
 		return subDirectories(scopeDirectories(namespace), AUTO, XML);
-	}
-
-	/** 共享实体注册表用的目录：实体只由表结构决定、全引擎共享，落在默认命名空间下。 */
-	public Path autoEntityDirectory() {
-		return autoEntityDirectory(DEFAULT_SEGMENT);
 	}
 
 	private static Path subDirectory(Path base, String first, String second) {
