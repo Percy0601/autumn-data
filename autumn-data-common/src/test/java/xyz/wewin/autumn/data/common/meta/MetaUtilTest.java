@@ -8,9 +8,11 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * MetaUtil 验证（由 spring-boot-native-samples-meta-converter 移植）：
@@ -143,5 +145,163 @@ public class MetaUtilTest {
         assertThrows(IllegalArgumentException.class,
                 () -> MetaUtil.metaClass("NotExist", "{}"),
                 "未定义元类应抛出清晰异常而非 NPE");
+    }
+
+    // ------------------------------------------------------------------
+    // 按实体填值重载：嵌套递归（参考 handleMetaClass），3 层及以上
+    // ------------------------------------------------------------------
+
+    @Test
+    void entityOverload_should_fill_three_levels_and_mark_changed_at_every_level() {
+        MetaClass market = MetaUtil.metaClass("Market", "{}");
+
+        MetaUtil.metaClass(market,
+                "{\"expensive\":10,\"store\":{\"bicycle\":{\"color\":\"red\",\"price\":12.5,\"count\":3}}}");
+
+        // 第一层
+        assertEquals(10, ((Number) market.get("expensive")).intValue());
+        assertTrue(market.isChanged("expensive"));
+        assertTrue(market.isChanged("store"));
+        // 第二层
+        MetaClass store = (MetaClass) market.get("store");
+        assertNotNull(store);
+        assertTrue(store.isChanged("bicycle"));
+        assertFalse(store.isChanged("book"));
+        // 第三层
+        MetaClass bicycle = (MetaClass) store.get("bicycle");
+        assertNotNull(bicycle);
+        assertEquals("red", bicycle.get("color"));
+        assertEquals(12.5, ((Number) bicycle.get("price")).doubleValue());
+        assertEquals(3, ((Number) bicycle.get("count")).intValue());
+        assertTrue(bicycle.isChanged("color"));
+        assertTrue(bicycle.isChanged("price"));
+        assertTrue(bicycle.isChanged("count"));
+    }
+
+    @Test
+    void entityOverload_should_keep_untouched_nested_values_on_partial_fill() {
+        MetaClass market = MetaUtil.metaClass("Market", readJson("/222.json"));
+        MetaClass store = (MetaClass) market.get("store");
+        MetaClass bicycle = (MetaClass) store.get("bicycle");
+        market.clearChanged();
+        store.clearChanged();
+        bicycle.clearChanged();
+
+        MetaUtil.metaClass(market, "{\"store\":{\"bicycle\":{\"color\":\"green\"}}}");
+
+        // 被提到的内层字段更新并标脏，未提到的内层字段、兄弟字段、兄弟集合保持原值且不标脏
+        assertEquals("green", bicycle.get("color"));
+        assertTrue(bicycle.isChanged("color"));
+        assertEquals(19.958876567765, ((Number) bicycle.get("price")).doubleValue());
+        assertFalse(bicycle.isChanged("price"));
+        assertEquals(3, ((Number) bicycle.get("count")).intValue());
+        assertFalse(bicycle.isChanged("count"));
+
+        assertTrue(store.isChanged("bicycle"));
+        assertFalse(store.isChanged("book"));
+        assertEquals(4, asMetas(store.get("book")).size());
+        assertEquals("reference", asMetas(store.get("book")).get(0).get("category"));
+
+        assertTrue(market.isChanged("store"));
+        assertFalse(market.isChanged("expensive"));
+        assertEquals(10, ((Number) market.get("expensive")).intValue());
+    }
+
+    @Test
+    void entityOverload_should_fill_nested_collection_recursively() {
+        MetaClass market = MetaUtil.metaClass("Market", "{}");
+
+        MetaUtil.metaClass(market,
+                "{\"store\":{\"book\":[{\"title\":\"A\",\"price\":1.5},{\"title\":\"B\",\"price\":2.0}]}}");
+
+        MetaClass store = (MetaClass) market.get("store");
+        List<MetaClass> books = asMetas(store.get("book"));
+        assertEquals(2, books.size());
+        assertEquals("A", books.get(0).get("title"));
+        assertEquals(1.5, ((Number) books.get(0).get("price")).doubleValue());
+        assertNull(books.get(0).get("author"));
+        assertEquals("B", books.get(1).get("title"));
+        assertEquals(2.0, ((Number) books.get(1).get("price")).doubleValue());
+        assertTrue(books.get(0).isChanged("title"));
+        assertFalse(books.get(0).isChanged("author"));
+        assertTrue(store.isChanged("book"));
+        assertTrue(market.isChanged("store"));
+    }
+
+    @Test
+    void entityOverload_should_report_unknown_nested_field_with_path_and_available_fields() {
+        MetaClass market = MetaUtil.metaClass("Market", "{}");
+
+        IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
+                () -> MetaUtil.metaClass(market, "{\"store\":{\"bicycle\":{\"weight\":5}}}"));
+        assertTrue(error.getMessage().contains("weight"), error.getMessage());
+        assertTrue(error.getMessage().contains("store.bicycle"), error.getMessage());
+        assertTrue(error.getMessage().contains("color"), error.getMessage());
+        // 校验失败时上层不被标脏
+        assertFalse(market.hasChanges());
+        assertNull(market.get("store"));
+    }
+
+    @Test
+    void entityOverload_should_report_unknown_collection_element_field_with_index() {
+        MetaClass market = MetaUtil.metaClass("Market", "{}");
+
+        IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
+                () -> MetaUtil.metaClass(market, "{\"store\":{\"book\":[{\"title\":\"A\"},{\"title\":\"B\",\"isbn\":\"x\"}]}}"));
+        assertTrue(error.getMessage().contains("isbn"), error.getMessage());
+        assertTrue(error.getMessage().contains("store.book[1]"), error.getMessage());
+        assertFalse(market.hasChanges());
+    }
+
+    @Test
+    void entityOverload_should_skip_null_nested_and_ignored_top_level_fields() {
+        MetaClass market = MetaUtil.metaClass("Market", "{}");
+
+        MetaUtil.metaClass(market, "{\"expensive\":5,\"store\":null}", "expensive");
+
+        assertNull(market.get("expensive"));
+        assertFalse(market.hasChanges());
+    }
+
+    @Test
+    void entityOverload_should_reject_value_shape_mismatch_for_nested_fields() {
+        MetaClass market = MetaUtil.metaClass("Market", "{}");
+
+        assertThrows(IllegalArgumentException.class, () -> MetaUtil.metaClass(market, "{\"store\":\"oops\"}"));
+        assertThrows(IllegalArgumentException.class,
+                () -> MetaUtil.metaClass(market, "{\"store\":{\"book\":{\"title\":\"A\"}}}"));
+        assertThrows(IllegalArgumentException.class,
+                () -> MetaUtil.metaClass(market, "{\"store\":{\"book\":[\"not-an-object\"]}}"));
+        assertFalse(market.hasChanges());
+    }
+
+    @Test
+    void entityOverload_should_keep_flat_entity_semantics() {
+        MetaClass entity = new MetaClass();
+        entity.setName("flat_order");
+        MetaProperty qty = new MetaProperty();
+        qty.setName("qty");
+        qty.setType(Integer.class.getName());
+        MetaProperty name = new MetaProperty();
+        name.setName("name");
+        name.setType(String.class.getName());
+        MetaProperty id = new MetaProperty();
+        id.setName("id");
+        id.setType(Long.class.getName());
+        entity.setProperties(new java.util.ArrayList<>(List.of(id, qty, name)));
+
+        MetaUtil.metaClass(entity, "{\"id\":999,\"name\":\"苹果\",\"qty\":2,\"ignored\":null}", "id", "ignored");
+
+        assertNull(entity.get("id"));
+        assertFalse(entity.isChanged("id"));
+        assertEquals("苹果", entity.get("name"));
+        assertEquals(2, ((Number) entity.get("qty")).intValue());
+        assertTrue(entity.isChanged("name"));
+        assertTrue(entity.isChanged("qty"));
+
+        IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
+                () -> MetaUtil.metaClass(entity, "{\"nickname\":\"x\"}"));
+        assertTrue(error.getMessage().contains("nickname"), error.getMessage());
+        assertTrue(error.getMessage().contains("qty"), error.getMessage());
     }
 }

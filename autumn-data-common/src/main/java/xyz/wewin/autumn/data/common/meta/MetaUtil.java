@@ -88,9 +88,19 @@ public class MetaUtil {
      *     <li>值保持 JSON 里的原始类型（数字 / 字符串 / 布尔），落库前由绑定槽按列的真实类型转换。</li>
      * </ul></p>
      *
+     * <p>嵌套结构沿用 {@link #handleMetaClass} 的递归规则，层数不限（3 层及以上同理）：
+     * 属性声明类型为 {@link MetaClass} 时，已有子对象则原地递归填充（保留未提及的内层字段），
+     * 否则按 {@code typeName} 取模板深拷贝出子元类再递归，并把子对象写回属性；属性声明类型为
+     * {@link MetaCollection} 时，逐元素新建子元类递归填充，数组整体替换（与 JSON Merge Patch 一致）。
+     * 每层的非空字段在所在元类上标脏，父层属性同时标脏；JSON 里没提的内层字段保留原值、不标脏。
+     * 任一层出现实体上没有的字段都会直接报错，报错信息带字段路径（如 {@code store.bicycle.weight}）。</p>
+     *
+     * <p>{@code ignoredFields} 只在顶层生效（更新时主键由路径给出）；嵌套结构之外的 JSON 对象/数组
+     * 仍按原值透传给属性，由写库绑定槽按列类型转换。</p>
+     *
      * @param entity 已按表结构建好的实体（{@code newEntity(...)} 的产物），原地填充后返回
      * @param json JSON 对象文本，顶层必须是对象；{@code null} 当空对象处理
-     * @param ignoredFields 按名跳过的字段（更新时主键由路径给出，体里出现的同名键不参与写）
+     * @param ignoredFields 按名跳过的顶层字段（更新时主键由路径给出，体里出现的同名键不参与写）
      */
     public static MetaClass metaClass(MetaClass entity, String json, String... ignoredFields) {
         Objects.requireNonNull(entity, "entity 不能为 null");
@@ -104,27 +114,77 @@ public class MetaUtil {
         if (!(document instanceof Map)) {
             throw new IllegalArgumentException("JSON 顶层必须是对象，无法填充实体: " + json);
         }
+        fillEntity(entity, (Map<?, ?>) document, ignored, "");
+        return entity;
+    }
+
+    /**
+     * 递归填充一层实体（参照 {@link #handleMetaClass} 的规则，但保持「按 JSON 出现字段部分更新」的语义）：
+     * 先校验本层键名（未知键汇总后一次性报错，不先写脏数据），再逐个写非 null 字段并标脏。
+     *
+     * @param ignored 按名跳过的字段，只在顶层生效；递归下传时传空集
+     * @param path    当前层字段路径，用于报错信息定位（顶层为空串）
+     */
+    private static void fillEntity(MetaClass target, Map<?, ?> document, Set<String> ignored, String path) {
+        List<FieldValue> fields = new ArrayList<>(document.size());
         List<String> unknown = new ArrayList<>();
-        ((Map<?, ?>) document).forEach((field, value) -> {
-            String name = String.valueOf(field);
+        for (Map.Entry<?, ?> entry : document.entrySet()) {
+            String name = String.valueOf(entry.getKey());
             if (ignored.contains(name.toLowerCase(Locale.ROOT))) {
-                return;
+                continue;
             }
-            MetaProperty property = entity.property(name);
+            MetaProperty property = target.property(name);
             if (property == null) {
                 unknown.add(name);
-                return;
+                continue;
             }
-            if (value == null) {
-                return;
-            }
-            property.setValue(value);
-            entity.markChanged(property.getName());
-        });
-        if (!unknown.isEmpty()) {
-            throw new IllegalArgumentException("实体上没有这些字段: " + unknown + "，可用字段: " + propertyNames(entity));
+            fields.add(new FieldValue(property, entry.getValue()));
         }
-        return entity;
+        if (!unknown.isEmpty()) {
+            String location = path.isEmpty() ? "" : "（位置: " + path + "）";
+            throw new IllegalArgumentException(
+                    "实体上没有这些字段: " + unknown + location + "，可用字段: " + propertyNames(target));
+        }
+        for (FieldValue field : fields) {
+            if (field.value() == null) {
+                continue;
+            }
+            field.property().setValue(nestedValue(field.property(), field.value(), path));
+            target.markChanged(field.property().getName());
+        }
+    }
+
+    /**
+     * 按属性声明的结构类型解析一个字段值：{@link MetaClass} / {@link MetaCollection} 递归填充，
+     * 标量（含未声明嵌套类型的属性收到的 JSON 对象/数组）原样透传。
+     */
+    private static Object nestedValue(MetaProperty property, Object value, String path) {
+        String fieldPath = path.isEmpty() ? property.getName() : path + "." + property.getName();
+        if (MetaClass.class.getName().equals(property.getType())) {
+            if (!(value instanceof Map<?, ?> object)) {
+                throw new IllegalArgumentException("嵌套对象字段 " + fieldPath + " 需要 JSON 对象，实际是: " + value);
+            }
+            MetaClass child = property.getValue() instanceof MetaClass existing
+                    ? existing                       // 已有子对象：原地部分填充，保留未提及的内层字段
+                    : deepCopy(resolveType(property)); // 新子对象：按 typeName 取模板深拷贝
+            fillEntity(child, object, Set.of(), fieldPath);
+            return child;
+        }
+        if (MetaCollection.class.getName().equals(property.getType())) {
+            List<Map<String, Object>> items = castList(value, fieldPath);
+            MetaClass template = resolveType(property);
+            List<MetaClass> children = new ArrayList<>(items.size());
+            for (int i = 0; i < items.size(); i++) {
+                MetaClass child = deepCopy(template);
+                fillEntity(child, items.get(i), Set.of(), fieldPath + "[" + i + "]");
+                children.add(child);
+            }
+            return children;
+        }
+        return value;
+    }
+
+    private record FieldValue(MetaProperty property, Object value) {
     }
 
     private static List<String> propertyNames(MetaClass entity) {
