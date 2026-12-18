@@ -117,9 +117,34 @@ curl http://localhost:8080/metadata/rows/1
 ```
 
 `GET /metadata/rows?列=值` 只支持等值条件（每个查询参数一列，`table`/`page`/`size` 是控制键）。
-`POST /metadata/rows/search` 接收 JSON 条件树（字段 `where` / `orderBy` / `page` / `size` / `table`）：
-叶子 `{"field":"qty","op":"ge","value":2}`（`op` 缺省 `eq`，支持 `eq/ne/gt/ge/lt/le/like/likeLeft/likeRight/notLike/in/notIn/between/notBetween/isNull/isNotNull`），
-分组 `{"and":[…]}` / `{"or":[…]}` / `{"not":节点或数组}` 可任意嵌套；`orderBy` 形如 `[{"field":"qty","desc":true}]`，不传按主键升序；
+
+`POST /metadata/rows/search` 接收 JSON 条件树，完整请求体格式（字段都可省略，空体等价于无条件分页）：
+
+```json
+{
+  "table": "meta_student",
+  "where": {
+    "and": [
+      { "field": "qty", "op": "ge", "value": 2 },
+      { "or": [
+          { "field": "name", "op": "like", "value": "张" },
+          { "field": "amount", "op": "gt", "value": 91 }
+      ]},
+      { "not": { "field": "id", "op": "in", "value": [1, 2, 3] } }
+    ]
+  },
+  "orderBy": [
+    { "field": "qty", "desc": true }
+  ],
+  "page": 0,
+  "size": 10
+}
+```
+
+- `where`：条件节点。叶子是 `{"field","op","value"}`，`op` 缺省为 `eq`，支持 `eq/ne/gt/ge/lt/le/like/likeLeft/likeRight/notLike/in/notIn/between/notBetween/isNull/isNotNull`；`in/notIn/between/notBetween` 的 `value` 传数组，`isNull/isNotNull` 不需要 `value`；分组为 `{"and":[…]}` / `{"or":[…]}` / `{"not":节点或数组}`，可任意嵌套；一个节点里 `field` 与分组键只能二选一，`and/or` 数组不能为空。
+- `orderBy`：`[{"field":"qty","desc":true}]`，不传时按主键升序。
+- `page` / `size`：页码（从 0 起）与每页行数，默认 0 / 20；`table` 默认 `meta_student`。
+
 响应除分页字段外回显编译后的 `sql`（只含标识符与 `?`）与实参 `args`。新增按请求体里出现的列 INSERT，
 更新按请求体里出现的列 UPDATE，没提的列保持库里原值；更复杂的联表 / 函数条件写在 `spec/xml` 自定义语句里。
 
