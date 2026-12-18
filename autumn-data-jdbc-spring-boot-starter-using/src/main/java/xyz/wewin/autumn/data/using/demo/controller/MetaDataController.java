@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Consumer;
 
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -17,6 +18,8 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.jayway.jsonpath.Configuration;
+
 import xyz.wewin.autumn.data.common.meta.MetaClass;
 import xyz.wewin.autumn.data.common.meta.MetaProperty;
 import xyz.wewin.autumn.data.common.meta.MetaUtil;
@@ -24,6 +27,8 @@ import xyz.wewin.autumn.data.jdbc.page.Page;
 import xyz.wewin.autumn.data.jdbc.page.Pageable;
 import xyz.wewin.autumn.data.meta.jdbc.MetaMapper;
 import xyz.wewin.autumn.data.meta.jdbc.engine.MetaMapperClient;
+import xyz.wewin.autumn.data.meta.jdbc.sql.MarkedSql;
+import xyz.wewin.autumn.data.meta.jdbc.sql.MetaCriteria;
 
 
 /**
@@ -31,7 +36,8 @@ import xyz.wewin.autumn.data.meta.jdbc.engine.MetaMapperClient;
  * 不写死列、不生成实体类，改表之后端点跟着变。
  *
  * <p>推荐调用顺序同 README：{@code GET /metadata/schema} 看表结构，
- * {@code GET /metadata/rows?列=值} 按条件翻页查，{@code POST /metadata/rows} 新增，
+ * {@code GET /metadata/rows?列=值} 按等值条件翻页查，{@code POST /metadata/rows/search} 用
+ * MyBatis-Plus 风格条件树（and/or/not/like/in/between…）查，{@code POST /metadata/rows} 新增，
  * {@code PUT /metadata/rows/{id}} 部分更新，{@code GET /metadata/rows/1} 看一行数据与类型化 getter。</p>
  *
  * <p>路径同时挂 {@code /metadata} 与 {@code /meta-data}：README 里的 {@code curl} 可以原样敲，
@@ -49,6 +55,9 @@ public class MetaDataController {
 
 	/** 不带 {@code size} 时的一页行数。 */
 	private static final int DEFAULT_PAGE_SIZE = 20;
+
+	/** 条件树里表示分组的键：一个节点要么是叶子（{@code field}），要么是其中一种分组。 */
+	private static final List<String> GROUP_KEYS = List.of("and", "or", "not");
 
 	/**
 	 * 表结构快照：列名、Java 类型、JDBC 类型、主键 / 自增 / 可空、默认值全部来自数据库元数据；
@@ -127,7 +136,67 @@ public class MetaDataController {
 		return linked("table", shownName(condition), "conditions", applied,
 				"page", page.page(), "size", page.size(), "total", page.total(),
 				"totalPages", page.totalPages(), "rows", page.content(),
-				"tip", "等值条件；范围/模糊/排序写 spec XML 的自定义语句");
+				"tip", "等值条件；and/or/not/like 等组合条件用 POST /metadata/rows/search");
+	}
+
+	/**
+	 * 条件查询（条件构造器版）：请求体是一棵 JSON 条件树，对照 MyBatis-Plus 的 {@code Wrapper}：
+	 * 分组 {@code and}/{@code or}/{@code not} + 叶子 {@code {"field","op","value"}}，
+	 * 由 {@link MetaCriteria} 编译成参数化 SQL 执行，值全部走绑定槽。
+	 *
+	 * <p>请求体字段（都可省略）：</p>
+	 * <ul>
+	 *   <li>{@code table}：表名，默认 {@value #TABLE}；</li>
+	 *   <li>{@code where}：条件节点。叶子是 {@code {"field":"qty","op":"ge","value":2}}，
+	 *       {@code op} 缺省为 {@code eq}，支持 {@code eq/ne/gt/ge/lt/le/like/likeLeft/likeRight/notLike/
+	 *       in/notIn/between/notBetween/isNull/isNotNull}；分组是 {@code {"and":[节点,...]}}、
+	 *       {@code {"or":[节点,...]}}、{@code {"not":节点或节点数组}}，可任意嵌套；</li>
+	 *   <li>{@code orderBy}：{@code [{"field":"qty","desc":true}]}，不传时按主键升序；</li>
+	 *   <li>{@code page}/{@code size}：页码（从 0 起）与每页行数，默认 0 / 20。</li>
+	 * </ul>
+	 *
+	 * <p>示例：{@code POST /metadata/rows/search}
+	 * <pre>{@code
+	 * {
+	 *   "where": {"and": [
+	 *     {"field": "qty", "op": "ge", "value": 2},
+	 *     {"or": [
+	 *       {"field": "name", "op": "like", "value": "张"},
+	 *       {"field": "amount", "op": "gt", "value": 91}
+	 *     ]},
+	 *     {"not": {"field": "id", "op": "in", "value": [1, 2, 3]}}
+	 *   ]},
+	 *   "orderBy": [{"field": "qty", "desc": true}],
+	 *   "page": 0, "size": 10
+	 * }
+	 * }</pre>
+	 *
+	 * <p>返回同 {@link #findRows(Map)} 的分页字段，另带回显的 {@code where}/{@code orderBy}、编译后的
+	 * {@code sql} 与绑定实参 {@code args}（只含标识符与 {@code ?}，方便核对生成结果）。</p>
+	 *
+	 * @param json 条件查询请求体（JSON 对象文本），空体等价于无条件分页
+	 * @return 表名、条件回显、生成的 SQL、分页信息与本页行
+	 */
+	@PostMapping("/rows/search")
+	public Map<String, Object> search(@RequestBody(required = false) String json) {
+		Object document = Configuration.defaultConfiguration().jsonProvider()
+				.parse(json == null || json.isBlank() ? "{}" : json);
+		if (!(document instanceof Map<?, ?> request)) {
+			throw new IllegalArgumentException("request body must be a JSON object with optional where/orderBy/page/size");
+		}
+		String tableName = tableName(text(request.get("table")));
+		MetaCriteria criteria = criteriaOf(request.get("where"));
+		applyOrderBy(criteria, request.get("orderBy"));
+		Pageable pageable = Pageable.of(intValue(request.get("page"), 0, "page"),
+				intValue(request.get("size"), DEFAULT_PAGE_SIZE, "size"));
+		MetaClass condition = MetaMapper.defaultClient().newEntity(tableName);
+		MarkedSql sql = MetaMapper.sqlFor(tableName, criteria);
+		Page<MetaClass> page = MetaMapper.findPage(tableName, criteria, pageable);
+		return linked("table", shownName(condition), "where", request.get("where"),
+				"orderBy", request.get("orderBy"), "sql", sql.sql(), "args", sql.values(),
+				"page", page.page(), "size", page.size(), "total", page.total(),
+				"totalPages", page.totalPages(), "rows", page.content(),
+				"tip", "where 为条件树：and/or/not 分组 + field/op/value 叶子；sql 只含标识符与 ?，值在 args 里");
 	}
 
 	/** 按主键取一行，并展示类型化 getter（getString/getBigDecimal/getInt/getLong/getLocalDateTime）。 */
@@ -219,6 +288,197 @@ public class MetaDataController {
 					+ " primary key columns; this endpoint locates the row by one id");
 		}
 		return keys.get(0);
+	}
+
+	// ------------------------------------------------------------------
+	// 条件树（JSON）→ MetaCriteria
+	// ------------------------------------------------------------------
+
+	/** {@code where} 节点 → 条件构造器：顶层没有节点就是空条件（全表分页）。 */
+	private static MetaCriteria criteriaOf(Object where) {
+		MetaCriteria criteria = new MetaCriteria();
+		if (where == null) {
+			return criteria;
+		}
+		Map<?, ?> map = jsonObject(where, "where");
+		// 顶层就是 and/or 分组时直接铺到根上，省掉一层多余的括号
+		if (!map.containsKey("field") && map.containsKey("and")) {
+			addChildren(criteria, jsonArray(map.get("and"), "where.and"), false, "where.and");
+		}
+		else if (!map.containsKey("field") && map.containsKey("or")) {
+			addChildren(criteria, jsonArray(map.get("or"), "where.or"), true, "where.or");
+		}
+		else {
+			addNode(criteria, false, where, "where");
+		}
+		return criteria;
+	}
+
+	/**
+	 * 把一个节点挂到 {@code target} 上：{@code or} 表示该节点与兄弟节点用 OR 连接（由父分组决定），
+	 * 否则用 AND；分组节点本身始终带括号。
+	 */
+	private static void addNode(MetaCriteria target, boolean or, Object node, String path) {
+		Map<?, ?> map = jsonObject(node, path);
+		boolean hasField = map.containsKey("field");
+		List<String> groups = new ArrayList<>();
+		for (String key : GROUP_KEYS) {
+			if (map.containsKey(key)) {
+				groups.add(key);
+			}
+		}
+		if (hasField == !groups.isEmpty()) {
+			throw new IllegalArgumentException("condition node at " + path
+					+ " must be either a leaf {\"field\",\"op\",\"value\"} or one group {\"and\"/\"or\"/\"not\"}");
+		}
+		if (hasField) {
+			if (or) {
+				target.or();
+			}
+			else {
+				target.and();
+			}
+			addLeaf(target, map, path);
+			return;
+		}
+		String key = groups.get(0);
+		if (key.equals("not")) {
+			if (or) {
+				target.or();
+			}
+			else {
+				target.and();
+			}
+			Object body = map.get("not");
+			target.not(inner -> addNotBody(inner, body, path + ".not"));
+			return;
+		}
+		boolean groupOr = key.equals("or");
+		List<?> children = jsonArray(map.get(key), path + "." + key);
+		Consumer<MetaCriteria> body = inner -> addChildren(inner, children, groupOr, path + "." + key);
+		if (or) {
+			target.or(body);
+		}
+		else {
+			target.and(body);
+		}
+	}
+
+	/** {@code not} 的分组体：单个节点直接放，数组按 AND 连接后整体取反。 */
+	private static void addNotBody(MetaCriteria inner, Object body, String path) {
+		if (body instanceof List<?> children) {
+			addChildren(inner, children, false, path);
+			return;
+		}
+		addNode(inner, false, body, path);
+	}
+
+	private static void addChildren(MetaCriteria group, List<?> children, boolean or, String path) {
+		if (children.isEmpty()) {
+			throw new IllegalArgumentException("condition group at " + path + " must not be empty");
+		}
+		for (int i = 0; i < children.size(); i++) {
+			addNode(group, or && i > 0, children.get(i), path + "[" + i + "]");
+		}
+	}
+
+	private static void addLeaf(MetaCriteria target, Map<?, ?> map, String path) {
+		Object field = map.get("field");
+		if (!(field instanceof String column) || column.isBlank()) {
+			throw new IllegalArgumentException("'field' must be a non-empty column name at " + path);
+		}
+		String op = map.get("op") == null ? "eq" : String.valueOf(map.get("op")).trim();
+		Object value = map.get("value");
+		switch (op.toLowerCase(Locale.ROOT)) {
+			case "eq" -> target.eq(column, value);
+			case "ne" -> target.ne(column, value);
+			case "gt" -> target.gt(column, value);
+			case "ge" -> target.ge(column, value);
+			case "lt" -> target.lt(column, value);
+			case "le" -> target.le(column, value);
+			case "like" -> target.like(column, value);
+			case "likeleft" -> target.likeLeft(column, value);
+			case "likeright" -> target.likeRight(column, value);
+			case "notlike" -> target.notLike(column, value);
+			case "in" -> target.in(column, jsonArray(value, path + ".value"));
+			case "notin" -> target.notIn(column, jsonArray(value, path + ".value"));
+			case "between" -> target.between(column, bound(value, 0, path), bound(value, 1, path));
+			case "notbetween" -> target.notBetween(column, bound(value, 0, path), bound(value, 1, path));
+			case "isnull" -> target.isNull(column);
+			case "isnotnull" -> target.isNotNull(column);
+			default -> throw new IllegalArgumentException("unknown op '" + op + "' at " + path
+					+ "; supported: eq, ne, gt, ge, lt, le, like, likeLeft, likeRight, notLike, in, notIn, "
+					+ "between, notBetween, isNull, isNotNull");
+		}
+	}
+
+	private static Map<?, ?> jsonObject(Object node, String path) {
+		if (node instanceof Map<?, ?> map && !map.isEmpty()) {
+			return map;
+		}
+		throw new IllegalArgumentException("condition node at " + path + " must be a non-empty JSON object");
+	}
+
+	private static List<?> jsonArray(Object value, String path) {
+		if (value instanceof List<?> list) {
+			return list;
+		}
+		throw new IllegalArgumentException("'" + path + "' must be a JSON array, got "
+				+ (value == null ? "null" : value.getClass().getSimpleName()));
+	}
+
+	private static Object bound(Object value, int index, String path) {
+		List<?> bounds = jsonArray(value, path + ".value");
+		if (bounds.size() != 2) {
+			throw new IllegalArgumentException("'" + path + ".value' must be a JSON array of exactly two values "
+					+ "[from, to], got " + bounds.size());
+		}
+		return bounds.get(index);
+	}
+
+	private static void applyOrderBy(MetaCriteria criteria, Object orderBy) {
+		if (orderBy == null) {
+			return;
+		}
+		if (!(orderBy instanceof List<?> items)) {
+			throw new IllegalArgumentException("'orderBy' must be a JSON array of {\"field\":\"column\",\"desc\":true}");
+		}
+		for (int i = 0; i < items.size(); i++) {
+			String path = "orderBy[" + i + "]";
+			Map<?, ?> item = jsonObject(items.get(i), path);
+			Object field = item.get("field");
+			if (!(field instanceof String column) || column.isBlank()) {
+				throw new IllegalArgumentException("'field' must be a non-empty column name at " + path);
+			}
+			Object desc = item.get("desc");
+			boolean descending = Boolean.TRUE.equals(desc) || "true".equalsIgnoreCase(String.valueOf(desc));
+			criteria.orderBy(column, !descending);
+		}
+	}
+
+	private static String text(Object value) {
+		return value == null ? null : String.valueOf(value);
+	}
+
+	private static int intValue(Object value, int defaultValue, String field) {
+		if (value == null) {
+			return defaultValue;
+		}
+		if (value instanceof Number number) {
+			return number.intValue();
+		}
+		if (value instanceof String text) {
+			if (text.isBlank()) {
+				return defaultValue;
+			}
+			try {
+				return Integer.parseInt(text.trim());
+			}
+			catch (NumberFormatException ex) {
+				throw new IllegalArgumentException("'" + field + "' must be a number, got '" + text + "'");
+			}
+		}
+		throw new IllegalArgumentException("'" + field + "' must be a number, got '" + value + "'");
 	}
 
 	private static String columnNames(MetaClass entity) {

@@ -253,6 +253,88 @@ class MetaDataControllerTest {
 		send("GET", "/metadata/rows?nickname=x", null, 500);
 	}
 
+	@Test
+	void searchAppliesNestedCriteriaAndPaging() {
+		String body = """
+				{
+				  "where": {"and": [
+				    {"field": "qty", "op": "ge", "value": 2},
+				    {"or": [
+				      {"field": "name", "op": "like", "value": "张"},
+				      {"field": "amount", "op": "gt", "value": 91}
+				    ]}
+				  ]},
+				  "orderBy": [{"field": "qty", "desc": true}],
+				  "page": 0, "size": 10
+				}
+				""";
+
+		Map<String, Object> result = this.controller.search(body);
+
+		assertThat(result.get("table")).isEqualTo("meta_student");
+		assertThat((String) result.get("sql"))
+				.containsIgnoringCase("WHERE \"qty\" >= ? AND (\"name\" LIKE ? OR \"amount\" > ?)");
+		assertThat((List<Object>) result.get("args")).containsExactly(2, "%张%", 91);
+		assertThat(result.get("total")).isEqualTo(2L);
+		assertThat(rowsOf(result)).extracting(row -> row.getString("name")).containsExactly("李四", "张三");
+	}
+
+	@Test
+	void searchSupportsEqDefaultBetweenNotInAndNotTo() {
+		this.controller.save(null, student("测试甲", "10.00", 5));
+		this.controller.save(null, student("测试乙", "20.00", 6));
+		this.controller.save(null, student("测试丙", "30.00", 7));
+
+		String body = """
+				{"where": {"and": [
+				  {"field": "name", "op": "like", "value": "测试"},
+				  {"field": "qty", "op": "between", "value": [5, 7]},
+				  {"not": {"field": "name", "op": "in", "value": ["测试乙"]}},
+				  {"field": "qty", "op": "ne", "value": 7}
+				]}, "orderBy": [{"field": "qty", "desc": true}]}
+				""";
+
+		Map<String, Object> result = this.controller.search(body);
+
+		assertThat(rowsOf(result)).extracting(row -> row.getString("name")).containsExactly("测试甲");
+
+		// 省略 op 时按 eq 处理
+		Map<String, Object> eq = this.controller.search("{\"where\": {\"field\": \"name\", \"value\": \"张三\"}}");
+		assertThat(eq.get("total")).isEqualTo(1L);
+		assertThat(rowsOf(eq)).extracting(row -> row.getString("name")).containsExactly("张三");
+	}
+
+	@Test
+	void searchRejectsMalformedCriteria() {
+		assertThatThrownBy(() -> this.controller.search(
+				"{\"where\": {\"field\": \"nickname\", \"value\": \"x\"}}"))
+				.isInstanceOf(IllegalArgumentException.class)
+				.hasMessageContaining("unknown column 'nickname'");
+		assertThatThrownBy(() -> this.controller.search("{\"where\": {\"and\": []}}"))
+				.isInstanceOf(IllegalArgumentException.class)
+				.hasMessageContaining("must not be empty");
+		assertThatThrownBy(() -> this.controller.search(
+				"{\"where\": {\"field\": \"qty\", \"op\": \"regex\", \"value\": \"x\"}}"))
+				.isInstanceOf(IllegalArgumentException.class)
+				.hasMessageContaining("unknown op 'regex'");
+		assertThatThrownBy(() -> this.controller.search(
+				"{\"where\": {\"field\": \"qty\", \"op\": \"between\", \"value\": [1]}}"))
+				.isInstanceOf(IllegalArgumentException.class)
+				.hasMessageContaining("exactly two values");
+	}
+
+	@Test
+	void httpSearchEndpointAppliesCriteriaJson() throws Exception {
+		String body = send("POST", "/metadata/rows/search", """
+				{"where": {"and": [
+				  {"field": "qty", "op": "ge", "value": 2},
+				  {"field": "name", "op": "like", "value": "张"}
+				]}, "orderBy": [{"field": "qty", "desc": false}]}
+				""");
+
+		assertThat(body).contains("\"total\":1").contains("张三").contains("\"sql\":");
+	}
+
 	@SuppressWarnings("unchecked")
 	private static List<Map<String, Object>> columnsOf(Map<String, Object> schema) {
 		return (List<Map<String, Object>>) schema.get("columns");

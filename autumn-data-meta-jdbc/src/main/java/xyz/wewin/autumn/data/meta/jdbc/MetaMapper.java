@@ -14,13 +14,15 @@ import xyz.wewin.autumn.data.meta.jdbc.engine.MetaMapperClient;
 import xyz.wewin.autumn.data.meta.jdbc.engine.MetaMapperEngine;
 import xyz.wewin.autumn.data.meta.jdbc.engine.MetaMapperOptions;
 import xyz.wewin.autumn.data.meta.jdbc.sql.MarkedSql;
+import xyz.wewin.autumn.data.meta.jdbc.sql.MetaCriteria;
 import xyz.wewin.autumn.data.meta.jdbc.sql.MetaSqlFileStore;
 import xyz.wewin.autumn.data.meta.jdbc.sql.MetaSqlGenerator;
 
 /**
  * 动态表 CRUD 的静态门面，读写的操作对象一律是 {@link MetaClass}。
  *
- * <p><b>SQL 只有一个来源：XML 语句文件。</b>一张表两份文件：默认命名空间是
+ * <p><b>默认语句与自定义语句的唯一来源是 XML 语句文件</b>（结构化条件查询另走 {@link MetaCriteria}
+ * 构造器，同样编译成参数化 SQL）。一张表两份文件：默认命名空间是
  * {@code {根}/{spec|auto}/xml/{表名}.xml}，业务命名空间是
  * {@code {根}/{命名空间}-default/{spec|auto}/xml/{表名}.xml}；路径里没有数据源，读写池共用同一份语句。
  * 语法与 MyBatis 一致
@@ -35,9 +37,11 @@ import xyz.wewin.autumn.data.meta.jdbc.sql.MetaSqlGenerator;
  * 同 id 时 spec 覆盖 auto，因此想换语义就在 spec 里写一条同名语句。文件读过后进有界缓存，
  * 磁盘文件按「修改时间 + 长度」自动重读，classpath 内资源只读一次。</p>
  *
- * <p><b>查询条件 = 参数实体 + {@code <if>}</b>：传一个 {@link MetaClass}，赋了值的列才进 WHERE；
- * 比较、模糊、IN、排序等复杂条件写在 XML 里（自定义语句用 {@code selectList/selectOne/selectCount/
- * selectPage/execute} 按 id 调用），不在 Java 侧现拼 SQL。</p>
+ * <p><b>查询条件有两种写法</b>：简单的等值条件传一个 {@link MetaClass}，赋了值的列才进 WHERE；
+ * 比较、模糊、IN、区间、判空、and/or/not 分组与排序用条件构造器 {@link MetaCriteria}
+ * （MyBatis-Plus {@code Wrapper} 风格的链式 API，编译成只含标识符与 {@code ?} 的参数化 SELECT，
+ * 与默认语句共用列类型收口、执行计划缓存与分页计数）；更复杂的联表 / 函数 / 子查询仍写在
+ * spec XML 的自定义语句里，用 {@code selectList/selectOne/selectCount/selectPage/execute} 按 id 调用。</p>
  *
  * <p><b>门面只留常用路径</b>：读只有 {@code findById/findOne/findList/findPage} 四条，
  * 总数就是 {@code findPage(...).total()}、存在性就是 {@code findOne(...).isPresent()}，
@@ -153,6 +157,34 @@ public final class MetaMapper {
 	/** 分页：{@code page.total()} 就是满足条件的总行数，也是取总数的唯一入口。 */
 	public static Page<MetaClass> findPage(String tableName, MetaClass params, Pageable pageable) {
 		return defaultClient().findPage(tableName, params, pageable);
+	}
+
+	// ------------------------------------------------------------------
+	// 条件构造器查询（默认池）：MyBatis-Plus Wrapper 风格
+	// ------------------------------------------------------------------
+
+	/** 条件构造器单行：按条件取第一行（默认主键序）；无命中返回空。 */
+	public static Optional<MetaClass> findOne(String tableName, MetaCriteria criteria) {
+		return defaultClient().findOne(tableName, criteria);
+	}
+
+	public static List<MetaClass> findList(String tableName, MetaCriteria criteria) {
+		return defaultClient().findList(tableName, criteria);
+	}
+
+	/** 条件构造器限行列表：只跑一条 SELECT，不算总数。 */
+	public static List<MetaClass> findList(String tableName, MetaCriteria criteria, long limit) {
+		return defaultClient().findList(tableName, criteria, limit);
+	}
+
+	/** 条件构造器分页：{@code page.total()} 就是满足条件的总行数。 */
+	public static Page<MetaClass> findPage(String tableName, MetaCriteria criteria, Pageable pageable) {
+		return defaultClient().findPage(tableName, criteria, pageable);
+	}
+
+	/** 只抽取不执行：查看条件构造器拼成了什么 SQL、绑了哪几个值。 */
+	public static MarkedSql sqlFor(String tableName, MetaCriteria criteria) {
+		return defaultClient().sqlFor(tableName, criteria);
 	}
 
 	// ------------------------------------------------------------------

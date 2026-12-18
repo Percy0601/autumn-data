@@ -27,6 +27,7 @@ import xyz.wewin.autumn.data.meta.jdbc.entity.MetaEntityRegistry;
 import xyz.wewin.autumn.data.meta.jdbc.metadata.MetaTable;
 import xyz.wewin.autumn.data.meta.jdbc.metadata.MetaTableRegistry;
 import xyz.wewin.autumn.data.meta.jdbc.sql.MarkedSql;
+import xyz.wewin.autumn.data.meta.jdbc.sql.MetaCriteria;
 import xyz.wewin.autumn.data.meta.jdbc.sql.MetaPlanCache;
 import xyz.wewin.autumn.data.meta.jdbc.sql.MetaSqlFileStore;
 import xyz.wewin.autumn.data.meta.jdbc.sql.MetaSqlGenerator;
@@ -193,6 +194,63 @@ public final class MetaMapperClient {
 			MetaSqlPlan countPlan = this.plans.plan(table, derivedCount(select));
 			return this.jdbc.page(selectPlan, countPlan, select.values().toArray(), mapper(table, statement), pageable);
 		});
+	}
+
+	// ------------------------------------------------------------------
+	// 条件构造器查询（MyBatis-Plus Wrapper 风格）：条件 → 参数化 SELECT → 同一套执行计划
+	// ------------------------------------------------------------------
+
+	/** 条件构造器列表：默认上限同 {@link #findList(String, MetaClass)}。 */
+	public List<MetaClass> findList(String tableName, MetaCriteria criteria) {
+		return findList(tableName, criteria, this.defaultListLimit);
+	}
+
+	/** 条件构造器限行列表：只跑一条 SELECT，不算总数。 */
+	public List<MetaClass> findList(String tableName, MetaCriteria criteria, long limit) {
+		if (limit <= 0) {
+			throw new IllegalArgumentException("limit must be > 0");
+		}
+		MetaCriteria conditions = requireCriteria(criteria);
+		return withConnection(() -> {
+			MetaTable table = this.registry.require(tableName);
+			MarkedSql select = conditions.selectSql(table, this.jdbc.dialect());
+			MetaSqlPlan plan = this.plans.plan(table, select);
+			return this.jdbc.query(plan, select.values().toArray(), mapper(table), limit);
+		});
+	}
+
+	/** 条件构造器单行：按条件取第一行（默认主键序）；无命中返回空。 */
+	public Optional<MetaClass> findOne(String tableName, MetaCriteria criteria) {
+		List<MetaClass> rows = findList(tableName, criteria, 1);
+		return rows.isEmpty() ? Optional.empty() : Optional.of(rows.get(0));
+	}
+
+	/** 条件构造器分页：内容与总数都走同一套编译/绑定；条件里没写排序时按主键升序。 */
+	public Page<MetaClass> findPage(String tableName, MetaCriteria criteria, Pageable pageable) {
+		if (pageable == null) {
+			throw new IllegalArgumentException("pageable must not be null");
+		}
+		MetaCriteria conditions = requireCriteria(criteria);
+		return withConnection(() -> {
+			MetaTable table = this.registry.require(tableName);
+			MarkedSql select = conditions.selectSql(table, this.jdbc.dialect());
+			MetaSqlPlan selectPlan = this.plans.plan(table, select);
+			MetaSqlPlan countPlan = this.plans.plan(table, derivedCount(select));
+			return this.jdbc.page(selectPlan, countPlan, select.values().toArray(), mapper(table), pageable);
+		});
+	}
+
+	/** 只抽取不执行：看看条件构造器拼成了什么 SQL、绑了哪几个值。 */
+	public MarkedSql sqlFor(String tableName, MetaCriteria criteria) {
+		MetaTable table = this.registry.require(tableName);
+		return requireCriteria(criteria).selectSql(table, this.jdbc.dialect());
+	}
+
+	private static MetaCriteria requireCriteria(MetaCriteria criteria) {
+		if (criteria == null) {
+			throw new IllegalArgumentException("criteria must not be null");
+		}
+		return criteria;
 	}
 
 	// ------------------------------------------------------------------

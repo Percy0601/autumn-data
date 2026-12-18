@@ -53,6 +53,14 @@ params.set("status", 1);
 Page<MetaClass> page = MetaMapper.findPage("form_order", params, Pageable.of(0, 20));
 
 MetaMapper.of("read-pool", "erp").findList("form_order", params);  // 池决定连接，命名空间决定语句文件
+
+// 条件构造器（MyBatis-Plus Wrapper 风格）：比较 / 模糊 / IN / 区间 / 判空 / and-or-not 分组 / 排序
+MetaCriteria criteria = new MetaCriteria()
+        .ge("qty", 2)
+        .and(w -> w.like("name", "张").or().gt("amount", 10))
+        .not(w -> w.isNull("created_at"))
+        .orderByDesc("qty");
+Page<MetaClass> found = MetaMapper.findPage("meta_student", criteria, Pageable.of(0, 20));
 ```
 
 完整 API 与语义见 [docs/meta-dynamic-crud.md](docs/meta-dynamic-crud.md)、[docs/spring-data-derived-query.md](docs/spring-data-derived-query.md)。
@@ -63,7 +71,7 @@ MetaMapper.of("read-pool", "erp").findList("form_order", params);  // 池决定�
 - **一份 JSON 就是一个类定义，按包路径寻址**：规范位置 `spec/{包路径}/{表名}.json`，兼容旧的 `spec/{表名}.json`；全称 = `namespace.name`（如 `PUBLIC.DEMO_ORDER`），文件路径按标准 Java 包约定把点换成目录。定义优先，缺列由数据库补齐，读行时按 `properties[].type` 收口值。完整示例：[DEMO_ORDER.json](docs/examples/meta-data/example-default/spec/DEMO_ORDER.json)。
 - **`resultType` 只接受全称，且 MetaClass 优先**：`resultType="PUBLIC.DEMO_ORDER"` 按定义返回 `MetaClass`，`resultType="com.acme.Order"` 反射映射成 Java 实例；同名同路径两者都存在时以 MetaClass 定义为准。简单名、`map`、`metaclass` 一律报错。普通 `selectList` 只接收 MetaClass 行，Java 类要用 `selectList(..., Order.class)` / `selectOne` / `selectPage` 的类型化重载。
 - **SQL 只有一套语法、两张文件**：`spec/xml/{表名}.xml` 是手写资产（框架只读），`auto/xml/{表名}.xml` 是框架生成的七条默认语句（结构指纹变化整份重写）；同 id 时 spec 覆盖 auto。**路径里没有数据源**：数据源只是连接（读写池 / 主从池连同一套库），目录只按命名空间分层——默认命名空间扁平为 `{根}/spec|auto/...`，业务命名空间为 `{根}/{命名空间}-default/spec|auto/...`，读写池因此共用同一份语句与解析结果。语法与静态线同一套 XML 方言：`#{}` 绑定、`${}` 标识符白名单、`<if>/<where>/<trim>/<foreach>/<choose>/<sql>/<include>/<resultMap>`，另有 `changed('col')`。完整示例：[DEMO_ORDER.xml](docs/examples/meta-data/example-default/spec/xml/DEMO_ORDER.xml)。
-- **查询 = 参数实体 + XML `<if>`；写入 = 实体变更集**（显式置 NULL 与「这列没动」是两件事）；**删除语义由 XML 的 `delete` 语句决定**（有逻辑删除列默认逻辑删，否则物理删，可覆盖）。
+- **查询有两条路**：等值条件用参数实体 + XML `<if>`（赋了值的列才进 WHERE）；比较、模糊、IN、区间、判空、`and/or/not` 分组与排序用条件构造器 `MetaCriteria`（`eq/ne/gt/ge/lt/le/like/likeLeft/likeRight/notLike/in/notIn/between/notBetween/isNull/isNotNull`、`and()/or()`、`and(w->…)/or(w->…)/not(w->…)`、`orderByAsc/orderByDesc`），编译成只含标识符与 `?` 的参数化 SELECT，列名按表结构校验（大小写不敏感，写错直接报错）并按方言加引号，表有逻辑删除列时自动追加过滤并把用户条件整体加括号；联表 / 函数 / 子查询仍写 spec XML 自定义语句。**写入 = 实体变更集**（显式置 NULL 与「这列没动」是两件事）；**删除语义由 XML 的 `delete` 语句决定**（有逻辑删除列默认逻辑删，否则物理删，可覆盖）。
 - **缓存全部有界 LRU**：表快照 / 实体模型 / JSON 定义 / 语句 AST / 执行计划 / 池客户端各有上限；自研 `MetaCache` + `MetaLruCache` + `MetaCaches`，不引缓存库、不引 Spring 运行期。
 - **单数据源是主路径**：无 Spring 时一行 `MetaMapper.install(dataSource)` 即可（不必给池起名），或 `MetaMapperEngine.of(dataSource)` 拿引擎；多池是退路，用 `MetaMapper.of(池, 命名空间)` 绑定句柄，不塞 ThreadLocal；连接池与事务沿用使用方的 Spring `DataSource`。
 
@@ -97,7 +105,10 @@ MetaMapper.of("read-pool", "erp").findList("form_order", params);  // 池决定�
 ./mvnw -B install -DskipTests    # 处理器按 GAV 从本地仓库解析，新环境必做
 ./mvnw spring-boot:run -pl autumn-data-jdbc-spring-boot-starter-using
 curl http://localhost:8080/metadata/schema
-curl 'http://localhost:8080/metadata/rows?qty=3&page=0&size=20'      # 条件查询：参数即等值条件
+curl 'http://localhost:8080/metadata/rows?qty=3&page=0&size=20'      # 等值条件查询：参数即等值条件
+curl -X POST http://localhost:8080/metadata/rows/search \
+     -H 'Content-Type: application/json' \
+     -d '{"where":{"and":[{"field":"qty","op":"ge","value":2},{"or":[{"field":"name","op":"like","value":"张"},{"field":"amount","op":"gt","value":91}]}]},"orderBy":[{"field":"qty","desc":true}],"page":0,"size":10}'
 curl -X POST http://localhost:8080/metadata/rows \
      -H 'Content-Type: application/json' -d '{"name":"王五","amount":12.30,"qty":1}'
 curl -X PUT http://localhost:8080/metadata/rows/101 \
@@ -105,9 +116,12 @@ curl -X PUT http://localhost:8080/metadata/rows/101 \
 curl http://localhost:8080/metadata/rows/1
 ```
 
-`/metadata/rows` 上的条件查询只支持等值条件（每个查询参数一列，`table`/`page`/`size` 是控制键）；
-范围、模糊、排序与 IN 属于语句资产，写在 `spec/xml` 的自定义语句里。新增按请求体里出现的列 INSERT，
-更新按请求体里出现的列 UPDATE，没提的列保持库里原值。
+`GET /metadata/rows?列=值` 只支持等值条件（每个查询参数一列，`table`/`page`/`size` 是控制键）。
+`POST /metadata/rows/search` 接收 JSON 条件树（字段 `where` / `orderBy` / `page` / `size` / `table`）：
+叶子 `{"field":"qty","op":"ge","value":2}`（`op` 缺省 `eq`，支持 `eq/ne/gt/ge/lt/le/like/likeLeft/likeRight/notLike/in/notIn/between/notBetween/isNull/isNotNull`），
+分组 `{"and":[…]}` / `{"or":[…]}` / `{"not":节点或数组}` 可任意嵌套；`orderBy` 形如 `[{"field":"qty","desc":true}]`，不传按主键升序；
+响应除分页字段外回显编译后的 `sql`（只含标识符与 `?`）与实参 `args`。新增按请求体里出现的列 INSERT，
+更新按请求体里出现的列 UPDATE，没提的列保持库里原值；更复杂的联表 / 函数条件写在 `spec/xml` 自定义语句里。
 
 ## 构建
 
