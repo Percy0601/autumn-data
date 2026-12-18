@@ -96,15 +96,18 @@ MetaMapper.of("read-pool", "erp").findList("form_order", params);  // 池决定�
 ```bash
 ./mvnw -B install -DskipTests    # 处理器按 GAV 从本地仓库解析，新环境必做
 ./mvnw spring-boot:run -pl autumn-data-jdbc-spring-boot-starter-using
-curl -X POST http://localhost:8080/metadata/init
 curl http://localhost:8080/metadata/schema
-curl -X POST 'http://localhost:8080/metadata/rows?count=2'
-curl 'http://localhost:8080/metadata/rows?status=1&minAmount=50'
-curl http://localhost:8080/metadata/statements
-curl http://localhost:8080/metadata/summary
+curl 'http://localhost:8080/metadata/rows?qty=3&page=0&size=20'      # 条件查询：参数即等值条件
+curl -X POST http://localhost:8080/metadata/rows \
+     -H 'Content-Type: application/json' -d '{"name":"王五","amount":12.30,"qty":1}'
+curl -X PUT http://localhost:8080/metadata/rows/101 \
+     -H 'Content-Type: application/json' -d '{"qty":9}'
+curl http://localhost:8080/metadata/rows/1
 ```
 
-`/metadata/init` 会运行期建表并写入 spec 语句；测试用内存库，与手动启动的实例隔离。
+`/metadata/rows` 上的条件查询只支持等值条件（每个查询参数一列，`table`/`page`/`size` 是控制键）；
+范围、模糊、排序与 IN 属于语句资产，写在 `spec/xml` 的自定义语句里。新增按请求体里出现的列 INSERT，
+更新按请求体里出现的列 UPDATE，没提的列保持库里原值。
 
 ## 构建
 

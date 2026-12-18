@@ -11,6 +11,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -71,12 +72,79 @@ public class MetaUtil {
     }
 
     /**
+     * 按<b>已有实体</b>填值：字段清单来自传入实体（动态表场景即数据库元数据），不查 {@code meta-model.json}。
+     *
+     * <p>与 {@link #metaClass(String, String)} 的分工：那个按元模型里声明的类型解析，类型来自模型；
+     * 这个按实体自己的属性列表解析，类型来自表结构。动态表不在 {@code meta-model.json} 里注册，
+     * 所以把表名交给上面那个方法必然报「未定义的元类」——路径是
+     * {@code MetaUtil.metaClass(MetaMapper.defaultClient().newEntity("表名"), json)}。</p>
+     *
+     * <p>语义（与「写哪几列 = 实体的变更集」对齐）：
+     * <ul>
+     *     <li>出现且值非 {@code null} 的字段写入实体并标脏，因此部分更新只写这些列；</li>
+     *     <li>值为 {@code null} 等同「这个字段没提供」，不标脏，不会被当成显式写 NULL；</li>
+     *     <li>实体上没有的字段直接报错并列出可用字段，不静默丢弃；</li>
+     *     <li>字段名大小写不敏感，与 {@link MetaClass#get(String)} 一致；</li>
+     *     <li>值保持 JSON 里的原始类型（数字 / 字符串 / 布尔），落库前由绑定槽按列的真实类型转换。</li>
+     * </ul></p>
+     *
+     * @param entity 已按表结构建好的实体（{@code newEntity(...)} 的产物），原地填充后返回
+     * @param json JSON 对象文本，顶层必须是对象；{@code null} 当空对象处理
+     * @param ignoredFields 按名跳过的字段（更新时主键由路径给出，体里出现的同名键不参与写）
+     */
+    public static MetaClass metaClass(MetaClass entity, String json, String... ignoredFields) {
+        Objects.requireNonNull(entity, "entity 不能为 null");
+        Set<String> ignored = new HashSet<>();
+        for (String field : ignoredFields) {
+            if (field != null) {
+                ignored.add(field.toLowerCase(Locale.ROOT));
+            }
+        }
+        Object document = Configuration.defaultConfiguration().jsonProvider().parse(json == null ? "{}" : json);
+        if (!(document instanceof Map)) {
+            throw new IllegalArgumentException("JSON 顶层必须是对象，无法填充实体: " + json);
+        }
+        List<String> unknown = new ArrayList<>();
+        ((Map<?, ?>) document).forEach((field, value) -> {
+            String name = String.valueOf(field);
+            if (ignored.contains(name.toLowerCase(Locale.ROOT))) {
+                return;
+            }
+            MetaProperty property = entity.property(name);
+            if (property == null) {
+                unknown.add(name);
+                return;
+            }
+            if (value == null) {
+                return;
+            }
+            property.setValue(value);
+            entity.markChanged(property.getName());
+        });
+        if (!unknown.isEmpty()) {
+            throw new IllegalArgumentException("实体上没有这些字段: " + unknown + "，可用字段: " + propertyNames(entity));
+        }
+        return entity;
+    }
+
+    private static List<String> propertyNames(MetaClass entity) {
+        List<String> names = new ArrayList<>();
+        List<MetaProperty> properties = entity.getProperties();
+        if (properties != null) {
+            for (MetaProperty property : properties) {
+                // 统一小写：H2 报 ID / NAME，MySQL 报 id / name，报错信息不该随库变
+                names.add(property.getName().toLowerCase(Locale.ROOT));
+            }
+        }
+        return names;
+    }
+
+    /**
      * 将 JSON 对象数组按元模型转换为元集合。
      *
      * @param type 元素元类名
      * @param json JSON 数组文本（顶层必须是数组，否则抛出 IllegalArgumentException）
-     */
-    public static MetaCollection metaCollection(String type, String json) {
+     */    public static MetaCollection metaCollection(String type, String json) {
         NameParts parts = parseType(type);
         MetaClass template = resolveClass(parts.namespace, parts.name);
         Object document = Configuration.defaultConfiguration().jsonProvider().parse(json);
