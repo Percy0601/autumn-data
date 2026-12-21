@@ -3,6 +3,17 @@
 本文收录 README 精简前的开发进度清单（迁移于 2026-11-23），保留当时的实现细节与技术取舍。
 当前能力以 [README.md](../README.md) 与 [docs/meta-dynamic-crud.md](meta-dynamic-crud.md) 为准。
 
+## 2026-12-21 动态表保存接入 Spring 声明式事务
+
+- [x] `starter-using` 的 `MetaTransactionService` 恢复实现并改为挂在当前 `meta_student` 演示表上：
+      `@Transactional(rollbackFor = Exception.class)` 的 `save(table, json)` 与 `saveAll(table, jsonArray)`，
+      控制器 `POST /metadata/rows` 委托给前者，新增 `POST /metadata/rows/batch` 委托给后者。
+- [x] `MetaDataControllerTest` 新增 4 例：批量提交、任一行违反约束整批回滚、非数组/空数组拒绝、
+      HTTP 批量提交与回滚；全类 29 例通过。
+- [x] 说明：动态层 `MetaMapper` 经 `SpringConnectionSource`（`DataSourceUtils`）本来就能加入 Spring 事务，
+      之前不生效的原因是保存逻辑直接写在控制器里、没有代理 Bean 上的事务边界；`@Transactional` 放在独立
+      `@Service` 上即可，同类自调用不会走代理。README 里指向不存在端点的旧描述同步改正。
+
 ## 2026-12-16 目录去掉数据源层
 
 - [x] 动态层寻址只剩**命名空间 + 表**：数据源是连接维度（读写池、主从池连同一套库），

@@ -83,7 +83,7 @@ Page<MetaClass> found = MetaMapper.findPage("meta_student", criteria, Pageable.o
 - Spring 下 `SpringConnectionSource` 复用 `DataSourceUtils` 绑定的连接；事务边界由业务层 `@Transactional` / `TransactionTemplate` 提供。starter 在 Boot 的事务自动配置被排除时补一个 `JdbcTransactionManager` 兜底；已有任意 `TransactionManager` 时完全退让。
 - 静态仓储与动态 `MetaMapper` 共用容器里的同一个 `Dialect` Bean，`autumn.data.jdbc.dialect` 对两条线同时生效；接管多池模式下默认池名以 `autumn.data.meta.default-pool-name` 为准。
 - 无 Spring 时用 `Autumn.begin()/commit()/rollback()/close()`；同一个 `Autumn` 实例的多个仓储共享当前线程的连接源，显式事务不会被单次操作边界提前归还。
-- 演示模块 `starter-using` 的 `POST /metadata/tx/commit` 与 `POST /metadata/tx/rollback?mode=runtime|checked|programmatic` 可直接验证：动态层 `MetaMapper` 与 `JdbcTemplate` 在同一事务里互相可见，RuntimeException / 显式 `rollbackFor` / `TransactionTemplate` 三种回滚都不留残行。
+- 演示模块 `starter-using` 的 `MetaTransactionService`（独立 Bean，`@Transactional` 走代理）封装了单行 `save` 与批量 `saveAll`，控制器暴露 `POST /metadata/rows/batch`：请求体是行对象数组，整批写在一个事务里，任意一行失败整批回滚。`MetaDataControllerTest` 覆盖了直调与 HTTP 的提交/回滚；动态层 `MetaMapper` 与 `JdbcTemplate` 共用同一连接，同一事务内互相可见。
 
 ## 依赖策略
 
@@ -111,6 +111,9 @@ curl -X POST http://localhost:8080/metadata/rows/search \
      -d '{"where":{"and":[{"field":"qty","op":"ge","value":2},{"or":[{"field":"name","op":"like","value":"张"},{"field":"amount","op":"gt","value":91}]}]},"orderBy":[{"field":"qty","desc":true}],"page":0,"size":10}'
 curl -X POST http://localhost:8080/metadata/rows \
      -H 'Content-Type: application/json' -d '{"name":"王五","amount":12.30,"qty":1}'
+curl -X POST http://localhost:8080/metadata/rows/batch \
+     -H 'Content-Type: application/json' \
+     -d '[{"name":"甲","amount":1.00,"qty":1},{"name":"乙","amount":2.00,"qty":2}]'  # 一个事务，任意一行失败整批回滚
 curl -X PUT http://localhost:8080/metadata/rows/101 \
      -H 'Content-Type: application/json' -d '{"qty":9}'
 curl http://localhost:8080/metadata/rows/1

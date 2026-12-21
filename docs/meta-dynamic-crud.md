@@ -288,7 +288,9 @@ autumn.data.meta.mapper.logic-delete-columns=deleted_flag,del_flag,is_deleted
 或显式配置 `meta-directory=/opt/meta-data,<工程目录>` 自己排顺序。
 
 Spring Boot 集成在 `autumn-data-jdbc-spring-boot-starter`：`SpringConnectionSource` 让动态层加入
-`@Transactional`，连接池由 Boot 的 `DataSource` 提供。
+`@Transactional`，连接池由 Boot 的 `DataSource` 提供。事务注解要放在独立 Bean（`@Service`）的方法上，
+同类内部自调用不走代理；`starter-using` 的 `MetaTransactionService` / `POST /metadata/rows/batch`
+是批量保存、任一行失败整批回滚的现成示例。
 
 ## 示例与验证
 

@@ -38,7 +38,7 @@ import xyz.wewin.autumn.data.meta.jdbc.sql.MetaCriteria;
  * <p>推荐调用顺序同 README：{@code GET /metadata/schema} 看表结构，
  * {@code GET /metadata/rows?列=值} 按等值条件翻页查，{@code POST /metadata/rows/search} 用
  * MyBatis-Plus 风格条件树（and/or/not/like/in/between…）查，{@code POST /metadata/rows} 新增，
- * {@code PUT /metadata/rows/{id}} 部分更新，{@code GET /metadata/rows/1} 看一行数据与类型化 getter。</p>
+ * {@code POST /metadata/rows/batch} 批量新增（一个事务，失败整批回滚），{@code PUT /metadata/rows/{id}} 部分更新，{@code GET /metadata/rows/1} 看一行数据与类型化 getter。</p>
  *
  * <p>路径同时挂 {@code /metadata} 与 {@code /meta-data}：README 里的 {@code curl} 可以原样敲，
  * 老调用方已用的 {@code /meta-data} 也不会 404。</p>
@@ -46,6 +46,12 @@ import xyz.wewin.autumn.data.meta.jdbc.sql.MetaCriteria;
 @RestController
 @RequestMapping({ "/metadata", "/meta-data" })
 public class MetaDataController {
+
+	private final MetaTransactionService transactions;
+
+	public MetaDataController(MetaTransactionService transactions) {
+		this.transactions = transactions;
+	}
 
 	/** 演示表：学生主表，选课示例里的其它五张表都以它为中心。 */
 	static final String TABLE = "meta_student";
@@ -221,15 +227,37 @@ public class MetaDataController {
 	 * <p>示例：{@code POST /metadata/rows?table=meta_student}
 	 * 体 {@code {"name":"王五","amount":12.30,"qty":1}}，返回带生成 id 的整行。</p>
 	 *
+	 * <p>保存动作委托给 {@link MetaTransactionService#save(String, String)}（独立 Bean 上的
+	 * {@code @Transactional}，靠代理生效），因此这个端点本身就跑在一个 Spring 事务里；
+	 * 需要多行原子写用 {@link #saveAll(String, String)}。</p>
+	 *
 	 * @param table 目标表名，为空时取演示表
 	 * @param json 列名到值的 JSON 对象文本；值按列类型转换
 	 * @return 落库后的行（自增主键已回填）
 	 */
 	@PostMapping("/rows")
 	public MetaClass save(@RequestParam(required = false) String table, @RequestBody String json) {
-		MetaClass entity = MetaMapper.defaultClient().newEntity(tableName(table));
-        entity = MetaUtil.metaClass(entity, json);
-		return MetaMapper.save(entity);
+		return this.transactions.save(tableName(table), json);
+	}
+
+	/**
+	 * 批量新增（事务）：请求体是 JSON 数组，每项一行对象，语义同 {@link #save(String, String)}。
+	 * 整批写在一个 {@code @Transactional} 方法里（{@link MetaTransactionService#saveAll}），
+	 * 任意一行失败整批回滚。
+	 *
+	 * <p>示例：{@code POST /metadata/rows/batch}
+	 * 体 {@code [{"name":"甲","amount":1.00,"qty":1},{"name":"乙","amount":2.00,"qty":2}]}，
+	 * 返回 {@code {"table":"meta_student","saved":2,"rows":[...]}}，自增主键已回填。</p>
+	 *
+	 * @param table 目标表名，为空时取演示表
+	 * @param json  非空 JSON 数组文本，每项是「列名 → 值」的对象
+	 * @return 表名、保存行数与落库后的行
+	 */
+	@PostMapping("/rows/batch")
+	public Map<String, Object> saveAll(@RequestParam(required = false) String table, @RequestBody String json) {
+		String tableName = tableName(table);
+		List<MetaClass> saved = this.transactions.saveAll(tableName, json);
+		return linked("table", tableName.toLowerCase(Locale.ROOT), "saved", saved.size(), "rows", saved);
 	}
 
 	/**

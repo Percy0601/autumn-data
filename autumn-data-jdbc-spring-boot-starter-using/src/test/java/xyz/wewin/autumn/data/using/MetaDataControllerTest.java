@@ -215,6 +215,54 @@ class MetaDataControllerTest {
 	}
 
 	@Test
+	void saveAllCommitsEveryRowInOneTransaction() {
+		Map<String, Object> result = this.controller.saveAll(null,
+				"[{\"name\":\"批量甲\",\"amount\":\"1.10\",\"qty\":1},{\"name\":\"批量乙\",\"amount\":\"2.20\",\"qty\":2}]");
+
+		assertThat(result.get("table")).isEqualTo("meta_student");
+		assertThat(result.get("saved")).isEqualTo(2);
+		assertThat(rowsOf(result)).extracting(row -> row.getString("name")).containsExactly("批量甲", "批量乙");
+		assertThat(rowsOf(result)).allSatisfy(row -> assertThat(row.getLong("id")).isNotNull());
+		assertThat(this.controller.findRows(Map.of("name", "批量甲")).get("total")).isEqualTo(1L);
+		assertThat(this.controller.findRows(Map.of("name", "批量乙")).get("total")).isEqualTo(1L);
+	}
+
+	@Test
+	void saveAllRollsBackEveryRowWhenOneRowFails() {
+		// 第二行缺必填列 name，落库时违反 NOT NULL；第一行已经插入，也必须跟着回滚
+		assertThatThrownBy(() -> this.controller.saveAll(null,
+				"[{\"name\":\"回滚甲\",\"amount\":\"1.00\",\"qty\":1},{\"amount\":\"2.00\",\"qty\":2}]"))
+				.isInstanceOf(RuntimeException.class);
+
+		assertThat(this.controller.findRows(Map.of("name", "回滚甲")).get("total")).isEqualTo(0L);
+	}
+
+	@Test
+	void saveAllRejectsNonArrayListOrEmptyArray() {
+		assertThatThrownBy(() -> this.controller.saveAll(null, "{\"name\":\"单对象\"}"))
+				.isInstanceOf(IllegalArgumentException.class)
+				.hasMessageContaining("non-empty JSON array");
+		assertThatThrownBy(() -> this.controller.saveAll(null, "[]"))
+				.isInstanceOf(IllegalArgumentException.class)
+				.hasMessageContaining("non-empty JSON array");
+	}
+
+	@Test
+	void httpBatchSaveRollsBackOnFailureAndCommitsOnSuccess() throws Exception {
+		send("POST", "/metadata/rows/batch",
+				"[{\"name\":\"HTTP回滚甲\",\"amount\":\"1.00\",\"qty\":1},{\"name\":\"HTTP回滚乙\",\"amount\":\"2.00\",\"qty\":2},{\"amount\":\"3.00\"}]",
+				500);
+		assertThat(this.controller.findRows(Map.of("name", "HTTP回滚甲")).get("total")).isEqualTo(0L);
+		assertThat(this.controller.findRows(Map.of("name", "HTTP回滚乙")).get("total")).isEqualTo(0L);
+
+		String body = send("POST", "/metadata/rows/batch",
+				"[{\"name\":\"HTTP提交甲\",\"amount\":\"4.00\",\"qty\":4},{\"name\":\"HTTP提交乙\",\"amount\":\"5.00\",\"qty\":5}]");
+		assertThat(body).contains("\"saved\":2").contains("HTTP提交甲").contains("HTTP提交乙");
+		assertThat(this.controller.findRows(Map.of("name", "HTTP提交甲")).get("total")).isEqualTo(1L);
+		assertThat(this.controller.findRows(Map.of("name", "HTTP提交乙")).get("total")).isEqualTo(1L);
+	}
+
+	@Test
 	void httpEndpointIsReachableAndSerializes() throws Exception {
 		String body = get("/meta-data/rows/1", 200);
 		assertThat(body).contains("张三").containsIgnoringCase("meta_student");
