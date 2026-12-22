@@ -15,6 +15,9 @@ HERE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 if [[ -z "${H2_HOME:-}" ]]; then
     if compgen -G "$HERE/bin/h2-*.jar" >/dev/null 2>&1; then
         H2_HOME="$HERE"
+    elif compgen -G "$HERE/h2-*.jar" >/dev/null 2>&1; then
+        # script lives directly inside H2_HOME/bin\
+        H2_HOME="$(cd -- "$HERE/.." && pwd)"
     else
         H2_HOME="/opt/h2"
     fi

@@ -27,8 +27,12 @@ set "PS_EXE=%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe"
 if not exist "%PS_EXE%" set "PS_EXE=powershell.exe"
 
 rem ---- locate H2_HOME -------------------------------------------------------
+rem layout A: script at H2_HOME root, jar under bin\
 if not defined H2_HOME dir /b "%~dp0bin\h2-*.jar" >nul 2>&1
 if not defined H2_HOME if not errorlevel 1 set H2_HOME=%~dp0
+rem layout B: script itself lives in H2_HOME\bin\ (installed on PATH)
+if not defined H2_HOME dir /b "%~dp0h2-*.jar" >nul 2>&1
+if not defined H2_HOME if not errorlevel 1 call :home_from_bin
 if not defined H2_HOME set "H2_HOME=D:\opt\h2"
 rem strip the trailing backslash %~dp0 leaves behind
 if "%H2_HOME:~-1%"=="\" set "H2_HOME=%H2_HOME:~0,-1%"
@@ -171,3 +175,11 @@ exit /b 1
 :bad_java
 echo [h2] [ERROR] "%JAVA_EXE%" cannot run H2 2.x - JDK 11+ is required
 exit /b 1
+
+:home_from_bin
+rem script lives in H2_HOME\bin\ -> H2_HOME is the parent of this script's dir
+pushd "%~dp0.." >nul 2>&1
+if errorlevel 1 exit /b 1
+set "H2_HOME=%CD%"
+popd >nul 2>&1
+exit /b 0
