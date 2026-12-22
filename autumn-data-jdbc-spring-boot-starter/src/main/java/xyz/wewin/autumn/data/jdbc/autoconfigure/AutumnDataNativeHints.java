@@ -36,8 +36,8 @@ import xyz.wewin.autumn.data.common.meta.MetaType;
  * <p>动态层默认路径不生成类、不反射；这里声明的是外部框架与按名加载所需的部分：</p>
  * <ol>
  *     <li>{@link MetaClass} 等公开方法与构造器：Jackson 序列化 / 反序列化返回值；</li>
- *     <li>{@code meta-model.json}、{@code meta-data/**}{@code .xml} 与
- *         {@code meta-data/**}{@code .json}：元模型、语句文件与实体定义；</li>
+ *     <li>{@code meta-model.json}、{@code meta-data/**}{@code .xml}/{@code .json} 与
+ *         {@code meta-data-custom/**}{@code .xml}/{@code .json}：元模型、生成 / 自定义语句文件与实体定义；</li>
  *     <li>{@code META-INF/autumn-data/repositories} 清单，以及清单里每个
  *         {@code <Repo>Impl} 的构造器与公开方法；</li>
  *     <li>XML 里出现的 Java {@code resultType} / {@code resultMap type} 类型。</li>
@@ -66,6 +66,8 @@ public class AutumnDataNativeHints implements RuntimeHintsRegistrar {
 		hints.resources().registerPattern("meta-model.json");
 		hints.resources().registerPattern("meta-data/**/*.xml");
 		hints.resources().registerPattern("meta-data/**/*.json");
+		hints.resources().registerPattern("meta-data-custom/**/*.xml");
+		hints.resources().registerPattern("meta-data-custom/**/*.json");
 		hints.resources().registerPattern(REPOSITORY_REGISTRY);
 		registerGeneratedRepositories(hints, loader);
 		registerXmlResultTypes(hints, loader);
@@ -103,6 +105,9 @@ public class AutumnDataNativeHints implements RuntimeHintsRegistrar {
 		try {
 			PathMatchingResourcePatternResolver resolver = new PathMatchingResourcePatternResolver(loader);
 			for (Resource resource : resolver.getResources("classpath*:meta-data/**/*.xml")) {
+				registerXmlResultTypes(hints, resource);
+			}
+			for (Resource resource : resolver.getResources("classpath*:meta-data-custom/**/*.xml")) {
 				registerXmlResultTypes(hints, resource);
 			}
 		}

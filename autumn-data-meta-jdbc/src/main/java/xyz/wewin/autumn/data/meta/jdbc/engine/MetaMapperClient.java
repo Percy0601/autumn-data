@@ -38,15 +38,16 @@ import xyz.wewin.autumn.data.meta.jdbc.sql.SqlTemplate;
  * 绑定「连接池 + 命名空间」的动态客户端。
  *
  * <p><b>SQL 只有一个来源</b>：{@link MetaSqlFileStore} 里那张表对应的两份 XML 文件
- * （{@code {根}/{命名空间}-default/{spec|auto}/xml/{表名}.xml}）。池名只决定连哪台库，
+ * （生成语句 {@code meta-data/xml/{命名空间}-default/{表名}.xml}，手写语句
+ * {@code meta-data-custom/xml/{命名空间}-default/{表名}.xml}）。池名只决定连哪台库，
  * 不参与语句寻址——读写池连的是同一套库，共用同一份语句。核心七个方法各自执行同 id 的语句：</p>
  *
  * <pre>
  * findList / findPage / findOne / findById / save / update / delete
  * </pre>
  *
- * <p>七条默认语句由框架按表结构生成在 auto 文件，表结构变化时整份重写；spec 文件归使用方，
- * 框架只读，同 id 时 spec 覆盖 auto。自定义语句由
+ * <p>七条默认语句由框架按表结构生成在 {@code meta-data/xml/} 下的文件，表结构变化时整份重写；自定义文件归使用方，
+ * 框架只读，同 id 时自定义覆盖 auto。自定义语句由
  * {@code sqlFor/selectList/selectOne/selectCount/selectPage/execute} 按 id 调用。</p>
  *
  * <p><b>查询条件用参数实体 + {@code <if>}</b>：传 {@link MetaClass}，赋了值的列才进 WHERE；复杂条件
@@ -136,7 +137,7 @@ public final class MetaMapperClient {
 		return this.namespace;
 	}
 
-	/** 切换到另一命名空间，语句会落到 {@code {根}/{新命名空间}-default/spec|auto/xml/{表名}.xml}。 */
+	/** 切换到另一命名空间，生成语句落到 {@code {根}/xml/{新命名空间}-default/{表名}.xml}。 */
 	public MetaMapperClient forNamespace(String namespace) {
 		if (namespace == null || namespace.isBlank()) {
 			throw new IllegalArgumentException("namespace must not be blank");
@@ -476,12 +477,12 @@ public final class MetaMapperClient {
 		});
 	}
 
-	/** 该表全部可见的语句 id：七条默认 + spec 文件里的自定义。 */
+	/** 该表全部可见的语句 id：七条默认 + 自定义文件里的语句。 */
 	public List<String> statementIds(String tableName) {
 		return this.statements.statementIds(this.namespace, this.registry.require(tableName));
 	}
 
-	/** 显式生成 / 更新该表的 auto XML 文件并返回其位置。 */
+	/** 显式生成 / 更新该表的默认语句 XML 文件（{@code xml/} 下）并返回其位置。 */
 	public String ensureStatementFile(String tableName) {
 		return this.statements.ensure(this.namespace, this.registry.require(tableName));
 	}
@@ -564,7 +565,7 @@ public final class MetaMapperClient {
 		stats.put("entityModels", this.entityRegistry.size());
 		stats.put("entityLimit", this.entityRegistry.maximumSize());
 		stats.put("statementTables", this.statements.size());
-		stats.put("specTables", this.statements.specSize());
+		stats.put("customTables", this.statements.customSize());
 		stats.put("statementLimit", this.statements.maximumSize());
 		stats.put("compiledShapes", this.plans.size());
 		stats.put("planLimit", this.plans.maximumSize());

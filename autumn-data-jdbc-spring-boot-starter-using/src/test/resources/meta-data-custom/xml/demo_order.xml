@@ -2,11 +2,11 @@
 <!--
     使用方手写的语句 XML 示例（对应 demo_order 表）：一张表一个文件。
 
-    放的位置：src/main/resources/meta-data/{数据源}-default/{命名空间}-default/spec/xml/{表名}.xml
-    （测试里放 src/test/resources 同理）。查找顺序是磁盘 spec 文件 → classpath 同名资源，
-    表名大小写都能对上。spec 目录归使用方：框架一个字都不改写，只在内存补齐
+    放的位置：src/test/resources/meta-data-custom/xml/{表名}.xml（业务命名空间为 meta-data-custom/xml/{命名空间}-default/{表名}.xml）
+    （测试里放 src/test/resources 同理）。查找顺序是磁盘自定义目录 → classpath 同名资源，
+    表名大小写都能对上。自定义目录 meta-data-custom 归使用方：框架一个字都不改写，只在内存补齐
     框架生成的七条默认语句（findList / findPage / findOne / findById / save / update / delete，
-    落盘在 auto/xml/{表名}.xml，结构指纹变了整份重写）。
+    落盘在 meta-data/xml/{表名}.xml，结构指纹变了整份重写）。
 
     三条写法约定：
       #{}    解析阶段就摘成 JDBC 绑定，SQL 文本里只留 ?，值不进文本；

@@ -47,7 +47,7 @@ public final class MetaTableRegistry {
 
 	private final Set<String> logicDeleteColumns;
 
-	/** 使用方的实体定义（spec/{表}.json）：定义优先，缺字段用库补齐。 */
+	/** 使用方的实体定义（{@code meta-data-custom/class} 优先、{@code meta-data/class} 兜底）：定义优先，缺字段用库补齐。 */
 	private final MetaModelStore models;
 
 	/** 数据库元数据读出来的表结构快照。 */

@@ -48,6 +48,9 @@ class MetaSqlPlanTest {
 	@TempDir
 	Path workDirectory;
 
+	@TempDir
+	Path customDirectory;
+
 	@BeforeEach
 	void setUp() throws Exception {
 		this.dataSource = new JdbcDataSource();
@@ -67,7 +70,7 @@ class MetaSqlPlanTest {
 				() -> new JdbcConnectionSource(this.dataSource));
 		AutumnJdbc jdbc = new AutumnJdbc(connectionSource, new H2Dialect(), FetchPolicy.defaults());
 		MetaTableRegistry registry = new MetaTableRegistry(this.dataSource, new H2Dialect(), Set.of("deleted_flag"));
-		MetaSqlFileStore statements = new MetaSqlFileStore(MetaDirectories.of(this.workDirectory.toString()),
+		MetaSqlFileStore statements = new MetaSqlFileStore(directories(),
 				getClass().getClassLoader(), 10_000, new MetaSqlGenerator(new H2Dialect()), true);
 		this.client = new MetaMapperClient("test", jdbc, connectionSource, registry,
 				new MetaEntityRegistry(), new MetaPlanCache(), 1000, statements);
@@ -198,9 +201,13 @@ class MetaSqlPlanTest {
 		return entity;
 	}
 
+	/** 生成根（meta-data）与自定义根（meta-data-custom）各占一个临时目录。 */
+	private MetaDirectories directories() {
+		return MetaDirectories.of(this.workDirectory.toString(), this.customDirectory.toString());
+	}
+
 	private Path statementFile() {
-		return MetaDirectories.of(this.workDirectory.toString())
-				.specXmlDirectory("default").resolve("form_order.xml");
+		return directories().customXmlDirectory("default").resolve("form_order.xml");
 	}
 
 	private static MetaClass params(Object... nameValues) {

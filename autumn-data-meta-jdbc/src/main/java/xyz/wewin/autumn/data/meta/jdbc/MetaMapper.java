@@ -22,26 +22,28 @@ import xyz.wewin.autumn.data.meta.jdbc.sql.MetaSqlGenerator;
  * 动态表 CRUD 的静态门面，读写的操作对象一律是 {@link MetaClass}。
  *
  * <p><b>默认语句与自定义语句的唯一来源是 XML 语句文件</b>（结构化条件查询另走 {@link MetaCriteria}
- * 构造器，同样编译成参数化 SQL）。一张表两份文件：默认命名空间是
- * {@code {根}/{spec|auto}/xml/{表名}.xml}，业务命名空间是
- * {@code {根}/{命名空间}-default/{spec|auto}/xml/{表名}.xml}；路径里没有数据源，读写池共用同一份语句。
+ * 构造器，同样编译成参数化 SQL）。一张表两份文件，两个根目录结构同构：框架生成的默认语句在
+ * {@code meta-data/xml/{表名}.xml}（业务命名空间 {@code meta-data/xml/{命名空间}-default/{表名}.xml}），
+ * 使用方手写语句在 {@code meta-data-custom/xml/{表名}.xml}（业务命名空间
+ * {@code meta-data-custom/xml/{命名空间}-default/{表名}.xml}）；
+ * 路径里没有数据源，读写池共用同一份语句。
  * 语法与 MyBatis 一致
  * （{@code #{}} 绑定、{@code ${}} 标识符、{@code <if>/<where>/<trim>/<foreach>/<choose>}、
- * {@code <sql>/<include>}、{@code <resultMap>}）。框架在 auto 文件里按表结构生成七条默认语句：</p>
+ * {@code <sql>/<include>}、{@code <resultMap>}）。框架在生成的 xml 文件里按表结构生成七条默认语句：</p>
  *
  * <pre>
  * findList / findPage / findOne / findById / save / update / delete
  * </pre>
  *
- * <p>spec 文件归使用方所有，框架只读；表结构变化时框架<b>整份重写 auto 文件</b>，spec 一个字不改。
- * 同 id 时 spec 覆盖 auto，因此想换语义就在 spec 里写一条同名语句。文件读过后进有界缓存，
- * 磁盘文件按「修改时间 + 长度」自动重读，classpath 内资源只读一次。</p>
+ * <p>自定义文件（{@code meta-data-custom}）归使用方所有，框架只读；表结构变化时框架<b>整份重写生成的 xml 文件</b>，
+ * 自定义文件一个字不改。同 id 时自定义覆盖 auto，因此想换语义就在 {@code meta-data-custom/xml} 里写一条同名语句。
+ * 文件读过后进有界缓存，磁盘文件按「修改时间 + 长度」自动重读，classpath 内资源只读一次。</p>
  *
  * <p><b>查询条件有两种写法</b>：简单的等值条件传一个 {@link MetaClass}，赋了值的列才进 WHERE；
  * 比较、模糊、IN、区间、判空、and/or/not 分组与排序用条件构造器 {@link MetaCriteria}
  * （MyBatis-Plus {@code Wrapper} 风格的链式 API，编译成只含标识符与 {@code ?} 的参数化 SELECT，
  * 与默认语句共用列类型收口、执行计划缓存与分页计数）；更复杂的联表 / 函数 / 子查询仍写在
- * spec XML 的自定义语句里，用 {@code selectList/selectOne/selectCount/selectPage/execute} 按 id 调用。</p>
+ * {@code meta-data-custom/xml} 的自定义语句里，用 {@code selectList/selectOne/selectCount/selectPage/execute} 按 id 调用。</p>
  *
  * <p><b>门面只留常用路径</b>：读只有 {@code findById/findOne/findList/findPage} 四条，
  * 总数就是 {@code findPage(...).total()}、存在性就是 {@code findOne(...).isPresent()}，
@@ -80,7 +82,7 @@ import xyz.wewin.autumn.data.meta.jdbc.sql.MetaSqlGenerator;
  */
 public final class MetaMapper {
 
-	/** 默认命名空间：语句落在 {@code {根}/spec|auto/xml/{表名}.xml}（扁平根）。 */
+	/** 默认命名空间：生成语句落在 {@code {根}/xml/{表名}.xml}（扁平根）。 */
 	public static final String DEFAULT_NAMESPACE = MetaSqlFileStore.DEFAULT_NAMESPACE;
 
 	/** 框架自动生成的七条默认语句 id。 */

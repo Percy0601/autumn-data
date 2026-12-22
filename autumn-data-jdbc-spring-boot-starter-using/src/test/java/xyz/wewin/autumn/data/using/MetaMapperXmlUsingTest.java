@@ -31,15 +31,18 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  *
  * <p>引擎由 {@code autumn-data-jdbc-spring-boot-starter} 自动装配并装进 {@link MetaMapper} 门面，
  * 使用方只配了数据源（见 {@code src/test/resources/application.properties}）；
- * 工作目录配成 {@code autumn.data.meta.mapper.meta-directory=target/autumn-meta,classpath:meta-data}
+ * 两个同构的根分开配：生成根 {@code autumn.data.meta.mapper.meta-directory=target/meta-data,classpath:meta-data}
  * （显式列出可写根与 classpath 只读根，声明顺序即优先级，约定兜底不再自动追加），
- * 产物落在它的固定子目录里（{@code spec/xml} 使用方手写语句 /
- * {@code auto/xml} 框架生成的默认语句），生成的文件不污染源码目录。</p>
+ * 自定义根 {@code autumn.data.meta.mapper.custom-directory=target/meta-data-custom,classpath:meta-data-custom}。
+ * 系统运行时自动生成的产物落在 {@code meta-data} 下的固定子目录里（{@code xml} 生成的默认语句 /
+ * {@code class} 生成的 MetaClass 定义），{@code meta-data-custom} 根下同样是 {@code xml} + {@code class}，
+ * 放使用方手写的语句与定义（框架只读、优先级在前），生成的文件不污染源码目录。</p>
  *
  * <p><b>SQL 分两份</b>：一张表两份 XML，使用方手写语句在
- * {@code {根}/{命名空间}-default/spec/xml/{表名}.xml}（框架只读、绝不覆盖），
- * 框架生成的七条默认语句在 {@code {根}/{命名空间}-default/auto/xml/{表名}.xml}
- * （{@code findList/findPage/findOne/findById/save/update/delete}，结构指纹变了整份重写）。
+ * {@code meta-data-custom/xml/{命名空间}-default/{表名}.xml}（默认命名空间扁平到 {@code meta-data-custom/xml/{表名}.xml}），
+ * 框架只读、绝不覆盖；框架生成的七条默认语句在 {@code meta-data/xml/{表名}.xml}
+ * （默认命名空间扁平；业务命名空间为 {@code meta-data/xml/{命名空间}-default/{表名}.xml}），
+ * 含 {@code findList/findPage/findOne/findById/save/update/delete}，结构指纹变了整份重写。
  * 查询条件用「参数实体 + XML 里的 {@code <if>}」，不再有第二套语句库或 Java 侧现拼 SQL。</p>
  *
  * <p>操作对象始终是 {@link MetaClass}：写用的实体由 {@code client.newEntity(...)} 按当前表结构
@@ -48,12 +51,12 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * <p>示例按语句文件的三种状态分：</p>
  * <ul>
  *   <li>{@link #sevenDefaultStatementsDriveCrudWithoutHandWrittenXml()}：两份文件都不存在，框架生成默认语句；</li>
- *   <li>{@link #handWrittenSpecFileCoexistsWithAutoStatements()}：spec/xml 手写语句与 auto/xml 默认语句分工，
- *       手写文件一个字都不会被框架改；</li>
- *   <li>{@link #autoFileIsRewrittenButSpecStatementsArePreserved()}：表结构变化只重写 auto/xml，
- *       spec/xml 里的自定义语句逐字保留；</li>
+ *   <li>{@link #handWrittenCustomFileCoexistsWithAutoStatements()}：meta-data-custom/xml 手写语句与
+ *       meta-data/xml 生成的默认语句分工，手写文件一个字都不会被框架改；</li>
+ *   <li>{@link #autoFileIsRewrittenButCustomStatementsArePreserved()}：表结构变化只重写生成的 meta-data/xml，
+ *       meta-data-custom/xml 里的自定义语句逐字保留；</li>
  *   <li>{@link #handWrittenMapperFileDrivesDynamicSql()}：classpath 里的手写文件
- *       {@code meta-data/spec/xml/demo_order.xml} 直接生效。</li>
+ *       {@code meta-data-custom/xml/demo_order.xml} 直接生效。</li>
  * </ul>
  */
 @SpringBootTest(classes = UsingApplication.class)
@@ -65,10 +68,13 @@ class MetaMapperXmlUsingTest {
 	/** 建表脚本里已有的表：它的语句文件是手写的。 */
 	private static final String ORDER = "demo_order";
 
-	private static final String META_DIRECTORY = "target/autumn-meta";
+	private static final String META_DIRECTORY = "target/meta-data";
+
+	/** 用户自定义根（meta-data-custom）：与生成根结构同构，根下 xml/ 放手写语句、class/ 放手写定义。 */
+	private static final String CUSTOM_DIRECTORY = "target/meta-data-custom";
 
 	/**
-	 * 使用方手写的 spec/xml：框架只读，绝不改写；默认语句另在 auto/xml，
+	 * 使用方手写的自定义语句（meta-data-custom/xml）：框架只读，绝不改写；默认语句另在生成的 meta-data/xml，
 	 * 于是 {@code selectList/selectCount/insert/updateByKey} 与默认 CRUD 合起来可用。
 	 */
 	private static final String HAND_WRITTEN = """
@@ -161,9 +167,9 @@ class MetaMapperXmlUsingTest {
 
 		// 比较 / 模糊 / 排序这类复杂条件写在语句 XML 的自定义区；总数用分页的 total
 		MetaMapperClient client = MetaMapper.defaultClient();
-		Path specFile = statementDirectory().resolve(DYN + ".xml");
-		Files.createDirectories(specFile.getParent());
-		Files.writeString(specFile, """
+		Path customFile = statementDirectory().resolve(DYN + ".xml");
+		Files.createDirectories(customFile.getParent());
+		Files.writeString(customFile, """
 				<?xml version="1.0" encoding="UTF-8"?>
 				<mapper namespace="default/default/dyn_form_demo">
 				    <select id="highValue">
@@ -180,16 +186,18 @@ class MetaMapperXmlUsingTest {
 		assertThat(client.selectList(DYN, "byNo", params("kw", "SO-%"))).hasSize(3);
 		assertThat(client.statementIds(DYN)).contains("highValue", "byNo");
 
-		// auto/xml 里是框架生成的七条默认语句；spec/xml 只放使用方自己的语句
+		// meta-data/xml 里是框架生成的七条默认语句；meta-data-custom/xml 只放使用方自己的语句
 		Path autoFile = autoStatementFile(DYN);
 		assertThat(autoFile).isNotNull();
+		assertThat(autoFile).startsWith(Path.of(META_DIRECTORY, "xml"));
+		assertThat(statementDirectory()).isEqualTo(Path.of(CUSTOM_DIRECTORY, "xml"));
 		String generated = read(autoFile);
 		assertThat(generated).contains("AUTUMN-DATA GENERATED fingerprint=");
 		for (String id : MetaMapper.DEFAULT_STATEMENT_IDS) {
 			assertThat(generated).contains("id=\"" + id + "\"");
 		}
 		assertThat(generated).contains("changed('"); // save/update 靠变更集区分「没动」与「置 NULL」
-		assertThat(read(specFile)).contains("id=\"highValue\"").doesNotContain("id=\"findOne\"");
+		assertThat(read(customFile)).contains("id=\"highValue\"").doesNotContain("id=\"findOne\"");
 		assertThat(client.statementIds(DYN)).containsAll(MetaMapper.DEFAULT_STATEMENT_IDS);
 
 		// 业务划分：of(池, 命名空间) 把命名空间固定在客户端句柄上，各自一份语句文件；池名不参与路径
@@ -201,10 +209,10 @@ class MetaMapperXmlUsingTest {
 	}
 
 	/**
-	 * ② spec/xml 手写语句与 auto/xml 默认语句各占一份文件：框架只读 spec，手写内容一个字不改。
+	 * ② meta-data-custom/xml 手写语句与 meta-data/xml 生成的默认语句各占一个根：框架只读自定义文件，手写内容一个字不改。
 	 */
 	@Test
-	void handWrittenSpecFileCoexistsWithAutoStatements() throws Exception {
+	void handWrittenCustomFileCoexistsWithAutoStatements() throws Exception {
 		Files.createDirectories(statementDirectory());
 		Path target = statementDirectory().resolve(DYN + ".xml");
 		Files.writeString(target, HAND_WRITTEN);
@@ -228,7 +236,7 @@ class MetaMapperXmlUsingTest {
 		assertThat(MetaMapper.findById(DYN, order.get("id")).orElseThrow().getString("remark"))
 				.isEqualTo("手写语句改的");
 
-		// 表结构变化只重写 auto/xml，spec/xml 仍逐字保留
+		// 表结构变化只重写生成的 meta-data/xml 文件，meta-data-custom/xml 仍逐字保留
 		this.jdbcOperations.execute("ALTER TABLE " + DYN + " ADD COLUMN courier VARCHAR(32)");
 		MetaMapper.refresh(DYN);
 		assertThat(client.statementIds(DYN)).contains("selectList", "findList"); // 触发重建并落盘
@@ -238,14 +246,14 @@ class MetaMapperXmlUsingTest {
 	}
 
 	/**
-	 * ③ 表结构变化时框架<b>只重写 auto/xml</b>，spec/xml 里的自定义语句逐字保留。
+	 * ③ 表结构变化时框架<b>只重写生成的 meta-data/xml 文件</b>，meta-data-custom/xml 里的自定义语句逐字保留。
 	 */
 	@Test
-	void autoFileIsRewrittenButSpecStatementsArePreserved() throws Exception {
+	void autoFileIsRewrittenButCustomStatementsArePreserved() throws Exception {
 		MetaClass order = MetaMapper.save(form(DYN, "order_no", "SO-1", "status", 1));
-		Path specFile = statementDirectory().resolve(DYN + ".xml");
-		Files.createDirectories(specFile.getParent());
-		Files.writeString(specFile, """
+		Path customFile = statementDirectory().resolve(DYN + ".xml");
+		Files.createDirectories(customFile.getParent());
+		Files.writeString(customFile, """
 				<?xml version="1.0" encoding="UTF-8"?>
 				<mapper namespace="default/default/dyn_form_demo">
 				    <select id="myCustom">SELECT COUNT(*) FROM ${table}</select>
@@ -257,7 +265,7 @@ class MetaMapperXmlUsingTest {
 		assertThat(client.statementIds(DYN)).contains("myCustom", "findList", "delete");
 		assertThat(client.selectCount(DYN, "myCustom", params())).isEqualTo(1);
 
-		// 加列 + refresh：新列立刻可读写，auto 被整份重写，spec 里的自定义语句还在
+		// 加列 + refresh：新列立刻可读写，auto 被整份重写，meta-data-custom/xml 里的自定义语句还在
 		this.jdbcOperations.execute("ALTER TABLE " + DYN + " ADD COLUMN courier VARCHAR(32)");
 		MetaMapper.refresh(DYN);
 		MetaClass row = MetaMapper.findById(DYN, order.get("id")).orElseThrow();
@@ -268,12 +276,12 @@ class MetaMapperXmlUsingTest {
 
 		assertThat(read(autoStatementFile(DYN))).contains("AUTUMN-DATA GENERATED fingerprint=")
 				.containsIgnoringCase("courier").doesNotContain("id=\"myCustom\"");
-		assertThat(read(specFile)).contains("id=\"myCustom\"").doesNotContain("courier");
+		assertThat(read(customFile)).contains("id=\"myCustom\"").doesNotContain("courier");
 		assertThat(client.statementIds(DYN)).contains("myCustom", "findList");
 	}
 
 	/**
-	 * ④ 语句来自 classpath 的 {@code meta-data/spec/xml/demo_order.xml}：
+	 * ④ 语句来自 classpath 的 {@code meta-data-custom/xml/demo_order.xml}：
 	 * 手写文件命中后不再落盘生成，动态 SQL 的写法全在 XML 里，七条默认语句在内存补齐。
 	 */
 	@Test
@@ -424,18 +432,22 @@ class MetaMapperXmlUsingTest {
 		return rows.stream().map(row -> row.getString("order_no")).toList();
 	}
 
-	/** 使用方手写语句目录 = {语句根}/{命名空间}-default/spec/xml，框架只读、绝不覆盖。 */
+	/** 使用方手写语句目录 = 自定义根的 xml/[{命名空间}-default]（meta-data-custom/xml），框架只读、绝不覆盖。 */
 	private Path statementDirectory() {
 		return statementDirectory(MetaMapper.DEFAULT_NAMESPACE);
 	}
 
 	private Path statementDirectory(String namespace) {
-		return MetaDirectories.of(META_DIRECTORY).specXmlDirectory(namespace);
+		return directories().customXmlDirectory(namespace);
 	}
 
-	/** 框架生成的默认语句目录 = {语句根}/{命名空间}-default/auto/xml。 */
+	/** 框架生成的默认语句目录 = 生成根的 xml/[{命名空间}-default]（meta-data/xml）。 */
 	private Path autoDirectory(String namespace) {
-		return MetaDirectories.of(META_DIRECTORY).autoXmlDirectory(namespace);
+		return directories().autoXmlDirectory(namespace);
+	}
+
+	private static MetaDirectories directories() {
+		return MetaDirectories.of(META_DIRECTORY, CUSTOM_DIRECTORY);
 	}
 
 	/** 生成的文件名跟着元数据里的表名大小写走（H2 是大写、MySQL 习惯小写），这里按忽略大小写找。 */
@@ -470,11 +482,16 @@ class MetaMapperXmlUsingTest {
 	}
 
 	/**
-	 * 删除该表在新旧两种布局下的语句文件。默认作用域改为扁平目录后仍兼容旧的两级 -default 布局，
-	 * 因此测试前要把两种位置都清干净，避免上次运行的残留被读兼容捞起来。
+	 * 删除该表在生成根（target/meta-data）与自定义根（target/meta-data-custom）下的语句文件，
+	 * 避免上次运行的残留把「文件不存在才生成」的用例带偏。
 	 */
 	private void deleteStatementFile(String table) {
-		Path root = Path.of(META_DIRECTORY);
+		for (String rootName : new String[] { META_DIRECTORY, CUSTOM_DIRECTORY }) {
+			deleteStatementFile(Path.of(rootName), table);
+		}
+	}
+
+	private static void deleteStatementFile(Path root, String table) {
 		if (!Files.isDirectory(root)) {
 			return;
 		}

@@ -17,9 +17,9 @@ class AutumnDataNativeHintsTests {
 
 		assertThat(RuntimeHintsPredicates.resource().forResource("meta-model.json")).accepts(hints);
 		assertThat(RuntimeHintsPredicates.resource().forResource(
-				"meta-data/native-hints-default/spec/xml/native_hints.xml")).accepts(hints);
+				"meta-data-custom/xml/native-hints-default/native_hints.xml")).accepts(hints);
 		assertThat(RuntimeHintsPredicates.resource().forResource(
-				"meta-data/example-default/spec/DEMO_ORDER.json")).accepts(hints);
+				"meta-data-custom/class/example-default/DEMO_ORDER.json")).accepts(hints);
 		assertThat(RuntimeHintsPredicates.resource().forResource("META-INF/autumn-data/repositories"))
 				.accepts(hints);
 	}

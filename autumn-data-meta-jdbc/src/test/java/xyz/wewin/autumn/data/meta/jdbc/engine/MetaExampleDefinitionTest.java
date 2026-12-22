@@ -32,8 +32,9 @@ import xyz.wewin.autumn.data.meta.jdbc.sql.MetaSqlGenerator;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * 文档示例的端到端校验：{@code docs/examples/meta-data} 下的 DEMO_ORDER.json 与 DEMO_ORDER.xml
- * 被复制到本模块 test resources，这里用真实 H2 表跑一遍，确保示例可直接复制使用。
+ * 文档示例的端到端校验：{@code docs/examples/meta-data-custom} 下的 DEMO_ORDER.json 与 DEMO_ORDER.xml
+ * 被复制到本模块 test resources（{@code meta-data-custom/class}、{@code meta-data-custom/xml}），
+ * 这里用真实 H2 表跑一遍，确保示例可直接复制使用。
  */
 class MetaExampleDefinitionTest {
 
@@ -55,11 +56,11 @@ class MetaExampleDefinitionTest {
 					+ "ORDER_NO VARCHAR(32) NOT NULL, AMOUNT DECIMAL(12,2))");
 		}
 
-		// JSON 定义与 XML 示例同一份文件：classpath 里的 {命名空间}-default/spec，框架只读。
+		// JSON 定义与 XML 示例同一份文件：classpath 里的 meta-data-custom/class/{命名空间}-default，框架只读。
 		URL definition = getClass().getClassLoader()
-				.getResource("meta-data/example-default/spec/DEMO_ORDER.json");
-		Path specDirectory = Paths.get(definition.toURI()).getParent();
-		MetaModelStore models = new MetaModelStore(specDirectory, false, 16);
+				.getResource("meta-data-custom/class/example-default/DEMO_ORDER.json");
+		Path customDirectory = Paths.get(definition.toURI()).getParent();
+		MetaModelStore models = new MetaModelStore(customDirectory, false, 16);
 		this.registry = new MetaTableRegistry(dataSource, new H2Dialect(), Set.of(), models, 100);
 		JdbcConnectionSource connections = new JdbcConnectionSource(dataSource);
 		AutumnJdbc jdbc = new AutumnJdbc(connections, new H2Dialect(), FetchPolicy.defaults());
@@ -114,7 +115,7 @@ class MetaExampleDefinitionTest {
 				.getBigDecimal("amount")).isEqualByComparingTo("88.00");
 		assertThat(this.client.selectCount("DEMO_ORDER", "countMatching", params("user_id", 9L))).isEqualTo(1);
 
-		// spec 同 id 覆盖 auto：findOne 按金额倒序
+		// 自定义 XML 同 id 覆盖 auto：findOne 按金额倒序
 		MarkedSql overridden = this.client.sqlFor("DEMO_ORDER", "findOne", params("user_id", 9L));
 		assertThat(overridden.sql()).contains("ORDER BY amount DESC");
 

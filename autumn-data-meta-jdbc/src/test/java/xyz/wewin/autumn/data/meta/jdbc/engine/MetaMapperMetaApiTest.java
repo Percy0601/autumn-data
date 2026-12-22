@@ -35,10 +35,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * 统一 XML 语句库：spec 手写 + auto 生成两份文件。
+ * 统一 XML 语句库：自定义手写（meta-data-custom/xml）+ 生成（meta-data/xml）两份文件。
  *
- * <p>七条默认语句（findList/findPage/findOne/findById/save/update/delete）始终可用；spec 文件
- * 由使用方所有，框架只读，同 id 覆盖 auto 里的默认语句；{@code of(数据源, 命名空间)} 把寻址固定在调用边界上。</p>
+ * <p>七条默认语句（findList/findPage/findOne/findById/save/update/delete）始终可用；自定义文件
+ * 由使用方所有，框架只读，同 id 覆盖生成文件里的默认语句；{@code of(数据源, 命名空间)} 把寻址固定在调用边界上。</p>
  */
 class MetaMapperMetaApiTest {
 
@@ -56,9 +56,13 @@ class MetaMapperMetaApiTest {
 
 	private MetaTableRegistry registry;
 
-	/** 语句库根目录：{@code <root>/{命名空间}-default/spec|auto/xml/{表}.xml}，默认命名空间扁平。 */
+	/** 生成根（meta-data）：生成语句在 {@code <root>/xml[/{命名空间}-default]/{表}.xml}。 */
 	@TempDir
 	Path sqlRoot;
+
+	/** 自定义根（meta-data-custom）：手写语句在 {@code <customRoot>/xml[/{命名空间}-default]/{表}.xml}，框架只读。 */
+	@TempDir
+	Path customRoot;
 
 	@BeforeEach
 	void setUp() throws Exception {
@@ -206,15 +210,18 @@ class MetaMapperMetaApiTest {
 
 	private MetaMapperClient client(String poolName, MetaTableRegistry tableRegistry, boolean generateFiles) {
 		AutumnJdbc jdbc = new AutumnJdbc(this.connectionSource, new H2Dialect(), FetchPolicy.defaults());
-		MetaSqlFileStore statements = new MetaSqlFileStore(MetaDirectories.of(this.sqlRoot.toString()),
+		MetaSqlFileStore statements = new MetaSqlFileStore(directories(),
 				getClass().getClassLoader(), 10_000, new MetaSqlGenerator(new H2Dialect()), generateFiles);
 		return new MetaMapperClient(poolName, jdbc, this.connectionSource, tableRegistry,
 				ENTITIES, new MetaPlanCache(), 1000, statements);
 	}
 
+	private MetaDirectories directories() {
+		return MetaDirectories.of(this.sqlRoot.toString(), this.customRoot.toString());
+	}
+
 	private Path write(String namespace, String content) throws IOException {
-		Path file = MetaDirectories.of(this.sqlRoot.toString())
-				.specXmlDirectory(namespace).resolve("form_order.xml");
+		Path file = directories().customXmlDirectory(namespace).resolve("form_order.xml");
 		Files.createDirectories(file.getParent());
 		Files.writeString(file, content, StandardCharsets.UTF_8);
 		return file;

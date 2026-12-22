@@ -32,6 +32,10 @@ class MetaSingleDataSourceTest {
 	@TempDir
 	Path root;
 
+	/** 用户自定义根（等价于 meta-data-custom），与生成根结构同构。 */
+	@TempDir
+	Path customRoot;
+
 	@Test
 	void installWithoutPoolNameDoesCrudAndWritesFlatDirectories() throws Exception {
 		JdbcDataSource dataSource = dataSource();
@@ -50,10 +54,20 @@ class MetaSingleDataSourceTest {
 		assertThat(row.get("id")).isNotNull();
 		assertThat(MetaMapper.findById("single_order", row.get("id"))).isPresent();
 
-		// 默认命名空间：auto 文件落在扁平的 {root}/auto/xml，不套 -default
+		// 默认命名空间：生成的语句文件落在扁平的 {root}/xml，不套 -default
 		Path auto = Path.of(MetaMapper.ensureStatementFile("single_order"));
 		assertThat(auto).isRegularFile();
-		assertThat(auto).startsWith(this.root.resolve("auto").resolve("xml"));
+		assertThat(auto).startsWith(this.root.resolve("xml"));
+
+		// 生成的 MetaClass 定义模板落在 {root}/class/{schema}/{表名}.json
+		Path classDirectory = this.root.resolve("class").resolve("PUBLIC");
+		assertThat(classDirectory).isDirectory();
+		try (var files = Files.list(classDirectory)) {
+			Path definition = files.filter(path -> path.getFileName().toString()
+					.equalsIgnoreCase("single_order.json")).findFirst().orElseThrow();
+			assertThat(Files.readString(definition, StandardCharsets.UTF_8))
+					.containsIgnoringCase("\"name\" : \"SINGLE_ORDER\"").contains("\"properties\"");
+		}
 	}
 
 	@Test
@@ -61,10 +75,10 @@ class MetaSingleDataSourceTest {
 		JdbcDataSource dataSource = dataSource();
 		createTable(dataSource);
 
-		// 业务命名空间 erp：语句落在 {根}/erp-default/spec/xml，与池名无关
-		Path spec = this.root.resolve("erp-default").resolve("spec").resolve("xml").resolve("single_order.xml");
-		Files.createDirectories(spec.getParent());
-		Files.writeString(spec, """
+		// 业务命名空间 erp：手写语句落在 {自定义根}/xml/erp-default/single_order.xml，与池名无关
+		Path custom = this.customRoot.resolve("xml").resolve("erp-default").resolve("single_order.xml");
+		Files.createDirectories(custom.getParent());
+		Files.writeString(custom, """
 				<mapper namespace="single">
 				    <select id="byNo">SELECT order_no FROM single_order WHERE order_no = #{order_no}</select>
 				</mapper>
@@ -78,17 +92,43 @@ class MetaSingleDataSourceTest {
 
 	@Test
 	void directoriesLayOutByNamespaceOnly() {
-		MetaDirectories directories = MetaDirectories.of(this.root.toString());
-		assertThat(directories.specXmlDirectory("default")).isEqualTo(this.root.resolve("spec").resolve("xml"));
-		assertThat(directories.specXmlDirectory("erp"))
-				.isEqualTo(this.root.resolve("erp-default").resolve("spec").resolve("xml"));
-		// -default 后缀把业务命名空间和根下的固定目录 spec / auto 隔开，不会撞
-		assertThat(directories.specXmlDirectory("spec"))
-				.isEqualTo(this.root.resolve("spec-default").resolve("spec").resolve("xml"));
+		MetaDirectories directories = directories();
+		// 框架生成物（meta-data）：xml/ 放生成的默认语句，class/ 放生成的 MetaClass 定义；业务命名空间套在类型目录下
+		assertThat(directories.autoXmlDirectory("default")).isEqualTo(this.root.resolve("xml"));
+		assertThat(directories.autoXmlDirectory("erp"))
+				.isEqualTo(this.root.resolve("xml").resolve("erp-default"));
+		assertThat(directories.classDirectory("default")).isEqualTo(this.root.resolve("class"));
+		assertThat(directories.classDirectory("erp"))
+				.isEqualTo(this.root.resolve("class").resolve("erp-default"));
+		// 用户自定义根（meta-data-custom）：与生成根结构保持一致，也是 xml/ + class/，业务命名空间同样套在类型目录下
+		assertThat(directories.customXmlDirectory("default")).isEqualTo(this.customRoot.resolve("xml"));
+		assertThat(directories.customXmlDirectory("erp"))
+				.isEqualTo(this.customRoot.resolve("xml").resolve("erp-default"));
+		assertThat(directories.customClassDirectory("default")).isEqualTo(this.customRoot.resolve("class"));
+		assertThat(directories.customClassDirectory("erp"))
+				.isEqualTo(this.customRoot.resolve("class").resolve("erp-default"));
+		// 定义读链：自定义 class 在前（优先），生成的 class 在后
+		assertThat(directories.definitionDirectories("erp")).containsExactly(
+				this.customRoot.resolve("class").resolve("erp-default"),
+				this.root.resolve("class").resolve("erp-default"));
+		// -default 后缀把业务命名空间和根下的固定目录 xml / class 隔开，不会撞
+		assertThat(directories.autoXmlDirectory("xml"))
+				.isEqualTo(this.root.resolve("xml").resolve("xml-default"));
+		assertThat(directories.classDirectory("class"))
+				.isEqualTo(this.root.resolve("class").resolve("class-default"));
+		assertThat(directories.customXmlDirectory("xml"))
+				.isEqualTo(this.customRoot.resolve("xml").resolve("xml-default"));
+		assertThat(directories.customClassDirectory("class"))
+				.isEqualTo(this.customRoot.resolve("class").resolve("class-default"));
+	}
+
+	private MetaDirectories directories() {
+		return MetaDirectories.of(this.root.toString(), this.customRoot.toString());
 	}
 
 	private MetaMapperOptions options() {
-		return new MetaMapperOptions(1000, FetchPolicy.defaults(), Set.of(), this.root.toString(), true);
+		return new MetaMapperOptions(1000, FetchPolicy.defaults(), Set.of(), this.root.toString(),
+				this.customRoot.toString(), true);
 	}
 
 	private static JdbcDataSource dataSource() {

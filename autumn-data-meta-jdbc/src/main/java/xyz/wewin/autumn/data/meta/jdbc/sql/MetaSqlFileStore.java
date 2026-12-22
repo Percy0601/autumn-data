@@ -26,14 +26,16 @@ import xyz.wewin.autumn.data.meta.jdbc.support.MetaCaches;
 import xyz.wewin.autumn.data.meta.jdbc.support.MetaDirectories;
 
 /**
- * <b>唯一的语句库</b>：每张表两份 XML，分别由框架和使用方所有。
+ * <b>唯一的语句库</b>：每张表两份 XML，分别由框架和使用方所有，两个根目录结构同构。
  *
  * <pre>{@code
- * {根}/{命名空间}-default/auto/xml/{表名}.xml   框架生成，表结构变化整份重写
- * {根}/{命名空间}-default/spec/xml/{表名}.xml   使用方手写，框架只读不写
+ * meta-data/xml/{表名}.xml                               系统生成，表结构变化整份重写（运行时自动生成）
+ * meta-data/xml/{命名空间}-default/{表名}.xml            同上，业务命名空间套 {命名空间}-default 一层
+ * meta-data-custom/xml/{表名}.xml                        使用方手写，框架只读不写
+ * meta-data-custom/xml/{命名空间}-default/{表名}.xml     同上，业务命名空间
  * }</pre>
  *
- * <p>默认命名空间的路径是扁平的：{@code {根}/auto/xml/...} 与 {@code {根}/spec/xml/...}。
+ * <p>默认命名空间的路径是扁平的：{@code {生成根}/xml/...} 与 {@code {自定义根}/xml/...}。
  * 路径里<b>没有数据源</b>：数据源只是连接（读写池、主从池），同一套库的结构一致，语句按
  * 「命名空间 + 表」寻址；读池和写池因此共用同一份解析结果，不会各解析一遍。</p>
  *
@@ -43,23 +45,23 @@ import xyz.wewin.autumn.data.meta.jdbc.support.MetaDirectories;
  *
  * <h2>职责边界</h2>
  * <ul>
- *   <li><b>auto 文件</b>：七条默认语句（findList / findPage / findOne / findById / save / update / delete）。
+ *   <li><b>auto 文件</b>（生成根 {@code meta-data}）：七条默认语句（findList / findPage / findOne / findById / save / update / delete）。
  *       文件头的 {@code AUTUMN-DATA GENERATED fingerprint=...} 注释记着结构指纹；指纹变了整份重写，
  *       没有生成块、不做局部合并——使用方不该改这个文件。</li>
- *   <li><b>spec 文件</b>：使用方的自定义语句。框架<b>只读、绝不创建也不覆盖</b>；磁盘或 classpath
- *       （{@code classpath:meta-data/{命名空间}-default/spec/xml/{表名}.xml}）有一份就解析一份。
- *       同 id 时 spec 覆盖 auto，因此可以在 spec 里覆盖任意一条默认语句来换语义（含 delete 的逻辑/物理删除）。</li>
+ *   <li><b>自定义文件</b>（自定义根 {@code meta-data-custom}）：使用方的自定义语句。框架<b>只读、绝不创建也不覆盖</b>；磁盘或 classpath
+ *       （{@code classpath:meta-data-custom/xml/{表名}.xml}、{@code classpath:meta-data-custom/xml/{命名空间}-default/{表名}.xml}）
+ *       有一份就解析一份。同 id 时自定义文件覆盖 auto，因此可以覆盖任意一条默认语句来换语义（含 delete 的逻辑/物理删除）。</li>
  * </ul>
  *
  * <h2>生成 / 落盘时机</h2>
  * <ul>
- *   <li>磁盘根可写且 {@code generateFiles=true}：auto 文件不存在或指纹过期时整份写回；spec 文件只读。</li>
+ *   <li>生成根磁盘可写且 {@code generateFiles=true}：auto 文件不存在或指纹过期时整份写回；自定义文件只读。</li>
  *   <li>只读 classpath 或纯内存模式（{@code generateFiles=false}）：auto 文件不落盘，改写后的内容只在内存
- *       使用，默认语句照样可用；classpath 里的 spec 文件保持只读。</li>
+ *       使用，默认语句照样可用；classpath 里的自定义文件保持只读。</li>
  * </ul>
  *
  * <h2>缓存</h2>
- * auto 与 spec 各一级有界 LRU，按「修改时间 + 长度」自动重读（classpath 不可变，读一次即固定），
+ * auto 与自定义文件各一级有界 LRU，按「修改时间 + 长度」自动重读（classpath 不可变，读一次即固定），
  * auto 额外按结构指纹判活。构造时不扫目录、不读文件，全部懒加载。
  */
 public final class MetaSqlFileStore {
@@ -83,8 +85,8 @@ public final class MetaSqlFileStore {
 	/** 框架生成的 auto 文件缓存（含七条默认语句）。 */
 	private final MetaCache<String, SqlFile> autoFiles;
 
-	/** 使用方手写的 spec 文件缓存。 */
-	private final MetaCache<String, SqlFile> specFiles;
+	/** 使用方手写的自定义文件缓存。 */
+	private final MetaCache<String, SqlFile> customFiles;
 
 	/** 结构指纹 → 七条默认语句（避免每次访问都重新解析生成模板）。 */
 	private final MetaCache<String, Map<String, SqlTemplate>> defaults;
@@ -122,7 +124,7 @@ public final class MetaSqlFileStore {
 		this.generator = generator;
 		this.generateFiles = generateFiles;
 		this.autoFiles = MetaCaches.lru(maximumSize);
-		this.specFiles = MetaCaches.lru(maximumSize);
+		this.customFiles = MetaCaches.lru(maximumSize);
 		this.defaults = MetaCaches.lru(maximumSize);
 	}
 
@@ -148,10 +150,10 @@ public final class MetaSqlFileStore {
 	// ------------------------------------------------------------------
 
 	/**
-	 * 该 (命名空间, 表) 下的全部语句：spec 自定义语句 + auto 默认语句。
+	 * 该 (命名空间, 表) 下的全部语句：自定义手写语句 + auto 默认语句。
 	 *
 	 * <p>传入 {@link MetaTable} 才会触发生成/落盘与默认语句兜底；返回的是解析后的
-	 * {@link SqlTemplate}（AST + 解释器），不可修改。spec 同 id 覆盖 auto。</p>
+	 * {@link SqlTemplate}（AST + 解释器），不可修改。自定义同 id 覆盖 auto。</p>
 	 */
 	public Map<String, SqlTemplate> statements(String namespace, MetaTable table) {
 		if (table == null) {
@@ -206,13 +208,13 @@ public final class MetaSqlFileStore {
 
 	private Map<String, SqlTemplate> statements(String namespace, String table, MetaTable meta) {
 		Map<String, SqlTemplate> auto = loadAuto(namespace, table, meta).statements();
-		Map<String, SqlTemplate> spec = loadSpec(namespace, table).statements();
-		if (spec.isEmpty()) {
+		Map<String, SqlTemplate> custom = loadCustom(namespace, table).statements();
+		if (custom.isEmpty()) {
 			return auto;
 		}
-		// spec 优先：同 id 覆盖 auto 的默认语句，便于换掉删除语义 / 条件 / 列清单。
+		// 自定义优先：同 id 覆盖 auto 的默认语句，便于换掉删除语义 / 条件 / 列清单。
 		Map<String, SqlTemplate> merged = new LinkedHashMap<>(auto);
-		merged.putAll(spec);
+		merged.putAll(custom);
 		return Collections.unmodifiableMap(merged);
 	}
 
@@ -298,22 +300,22 @@ public final class MetaSqlFileStore {
 		return new SqlFile(location, Collections.unmodifiableMap(result), stampPath, stamp, fingerprint);
 	}
 
-	/** spec 文件：只读磁盘 / classpath，框架绝不写。 */
-	private SqlFile loadSpec(String namespace, String table) {
+	/** 自定义文件（{@code meta-data-custom}）：只读磁盘 / classpath，框架绝不写。 */
+	private SqlFile loadCustom(String namespace, String table) {
 		String key = key(namespace, table);
-		SqlFile cached = this.specFiles.getIfPresent(key);
+		SqlFile cached = this.customFiles.getIfPresent(key);
 		if (cached != null && !cached.stale()) {
 			return cached;
 		}
-		this.specFiles.invalidate(key);
-		SqlFile loaded = this.specFiles.get(key, ignored -> loadSpecFile(namespace, table));
-		return loaded == null ? emptyFile(describeSpec(namespace, table)) : loaded;
+		this.customFiles.invalidate(key);
+		SqlFile loaded = this.customFiles.get(key, ignored -> loadCustomFile(namespace, table));
+		return loaded == null ? emptyFile(describeCustom(namespace, table)) : loaded;
 	}
 
-	private SqlFile loadSpecFile(String namespace, String table) {
-		Source source = locate(specTargets(namespace, table), describeSpec(namespace, table));
+	private SqlFile loadCustomFile(String namespace, String table) {
+		Source source = locate(customTargets(namespace, table), describeCustom(namespace, table));
 		if (source.content() == null) {
-			for (String resource : this.directories.specXmlResources(namespace, table)) {
+			for (String resource : this.directories.customXmlResources(namespace, table)) {
 				Source classpath = readClasspath(resource);
 				if (classpath.content() != null) {
 					source = classpath;
@@ -332,7 +334,7 @@ public final class MetaSqlFileStore {
 				ignored -> parse(this.generator.statementsDocument(table), "generated defaults for " + table.name()));
 	}
 
-	/** 解析一份 XML：允许 spec 覆盖同名默认 id。 */
+	/** 解析一份 XML：允许自定义语句覆盖同名默认 id。 */
 	private static Map<String, SqlTemplate> parse(String content, String location) {
 		Map<String, SqlTemplate> statements = new LinkedHashMap<>();
 		for (StatementDefinition statement : MapperXmlParser.parse(content, location).statements()) {
@@ -351,15 +353,15 @@ public final class MetaSqlFileStore {
 		return cached == null ? describeAuto(namespace, table) : cached.location();
 	}
 
-	/** spec 文件实际路径（未加载时给出预期磁盘路径）。 */
-	public String specLocation(String namespace, String table) {
-		SqlFile cached = this.specFiles.getIfPresent(key(namespace, table));
-		return cached == null ? describeSpec(namespace, table) : cached.location();
+	/** 自定义文件实际路径（未加载时给出预期磁盘路径）。 */
+	public String customLocation(String namespace, String table) {
+		SqlFile cached = this.customFiles.getIfPresent(key(namespace, table));
+		return cached == null ? describeCustom(namespace, table) : cached.location();
 	}
 
-	/** spec 文件落盘路径；纯内存 / 只读模式返回 {@code null}。 */
-	public String specFile(String namespace, String table) {
-		Path target = specTarget(namespace, table);
+	/** 自定义文件预期落点路径；没有自定义目录根时返回 {@code null}。 */
+	public String customFile(String namespace, String table) {
+		Path target = customTarget(namespace, table);
 		return target == null ? null : target.toString();
 	}
 
@@ -367,12 +369,12 @@ public final class MetaSqlFileStore {
 	public void refresh(String namespace, String table) {
 		String key = key(namespace, table);
 		this.autoFiles.invalidate(key);
-		this.specFiles.invalidate(key);
+		this.customFiles.invalidate(key);
 	}
 
 	public void refreshAll() {
 		this.autoFiles.invalidateAll();
-		this.specFiles.invalidateAll();
+		this.customFiles.invalidateAll();
 		this.defaults.invalidateAll();
 	}
 
@@ -380,9 +382,9 @@ public final class MetaSqlFileStore {
 		return this.autoFiles.estimatedSize();
 	}
 
-	/** 已缓存的 spec 文件数（诊断用）。 */
-	public long specSize() {
-		return this.specFiles.estimatedSize();
+	/** 已缓存的自定义文件数（诊断用）。 */
+	public long customSize() {
+		return this.customFiles.estimatedSize();
 	}
 
 	public int maximumSize() {
@@ -398,8 +400,8 @@ public final class MetaSqlFileStore {
 		return directory == null ? null : directory.resolve(safe(table) + ".xml");
 	}
 
-	private Path specTarget(String namespace, String table) {
-		Path directory = this.directories.specXmlDirectory(namespace);
+	private Path customTarget(String namespace, String table) {
+		Path directory = this.directories.customXmlDirectory(namespace);
 		return directory == null ? null : directory.resolve(safe(table) + ".xml");
 	}
 
@@ -407,8 +409,8 @@ public final class MetaSqlFileStore {
 		return targets(this.directories.autoXmlDirectories(namespace), table);
 	}
 
-	private List<Path> specTargets(String namespace, String table) {
-		return targets(this.directories.specXmlDirectories(namespace), table);
+	private List<Path> customTargets(String namespace, String table) {
+		return targets(this.directories.customXmlDirectories(namespace), table);
 	}
 
 	private static List<Path> targets(List<Path> directories, String table) {
@@ -427,18 +429,18 @@ public final class MetaSqlFileStore {
 		for (String resource : this.directories.autoXmlResources(namespace, table)) {
 			locations.add("classpath:" + resource);
 		}
-		return String.join(" or ", locations);
+		return locations.isEmpty() ? "in-memory" : String.join(" or ", locations);
 	}
 
-	private String describeSpec(String namespace, String table) {
+	private String describeCustom(String namespace, String table) {
 		List<String> locations = new ArrayList<>();
-		for (Path target : specTargets(namespace, table)) {
+		for (Path target : customTargets(namespace, table)) {
 			locations.add(target.toString());
 		}
-		for (String resource : this.directories.specXmlResources(namespace, table)) {
+		for (String resource : this.directories.customXmlResources(namespace, table)) {
 			locations.add("classpath:" + resource);
 		}
-		return String.join(" or ", locations);
+		return locations.isEmpty() ? "in-memory" : String.join(" or ", locations);
 	}
 
 	/** 按读链顺序找第一份存在的内容；都找不到时返回“预期位置”描述。 */

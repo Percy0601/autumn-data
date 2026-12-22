@@ -117,6 +117,14 @@ class MetaResultTypeTest {
 	@TempDir
 	Path root;
 
+	/** 自定义根（meta-data-custom）：手写 MetaClass 定义在 class/ 下、手写语句在 xml/ 下，框架只读。 */
+	@TempDir
+	Path customRoot;
+
+	private MetaDirectories directories() {
+		return MetaDirectories.of(this.root.toString(), this.customRoot.toString());
+	}
+
 	@BeforeEach
 	void setUp() throws Exception {
 		this.dataSource = new JdbcDataSource();
@@ -136,14 +144,14 @@ class MetaResultTypeTest {
 		}
 
 		// 命名空间是 default：定义和语句都落在根下，不再套 -default 目录
-		write(this.root.resolve("spec/PUBLIC/DEMO_ORDER.json"), DEMO_ORDER);
-		write(this.root.resolve("spec/xyz/wewin/autumn/data/meta/jdbc/engine/view/MetaOrder.json"), META_ORDER);
-		write(MetaDirectories.of(this.root.toString()).specXmlDirectory("default").resolve("form_order.xml"),
-				STATEMENTS);
+		// 生成根 meta-data 与自定义根 meta-data-custom 各一个临时子目录，手写定义 / 语句落自定义根
+		MetaDirectories directories = directories();
+		write(this.customRoot.resolve("class/PUBLIC/DEMO_ORDER.json"), DEMO_ORDER);
+		write(this.customRoot.resolve("class/xyz/wewin/autumn/data/meta/jdbc/engine/view/MetaOrder.json"), META_ORDER);
+		write(directories.customXmlDirectory("default").resolve("form_order.xml"), STATEMENTS);
 
 		this.connectionSource = new PerThreadConnectionSource(() -> new JdbcConnectionSource(this.dataSource));
 		AutumnJdbc jdbc = new AutumnJdbc(this.connectionSource, new H2Dialect(), FetchPolicy.defaults());
-		MetaDirectories directories = MetaDirectories.of(this.root.toString());
 		MetaModelStore models = new MetaModelStore(directories, "default", false, 1000,
 				getClass().getClassLoader());
 		MetaTableRegistry registry = new MetaTableRegistry(this.dataSource, new H2Dialect(),

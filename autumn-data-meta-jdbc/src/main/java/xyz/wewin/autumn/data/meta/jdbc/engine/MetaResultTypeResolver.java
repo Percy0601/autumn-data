@@ -14,7 +14,8 @@ import xyz.wewin.autumn.data.meta.jdbc.support.MetaClassNames;
  * <p>规则只有一条：<b>全称，先 MetaClass、后 Java 类</b>。</p>
  * <ol>
  *   <li>按 MetaClass 全称（{@code namespace.name}，如 {@code PUBLIC.DEMO_ORDER}）在实体定义读链里找
- *       {@code spec/<包路径>/<类名>.json}（兼容旧的 {@code spec/<类名>.json}）；找到就用定义里的属性；</li>
+ *       {@code class/<包路径>/<类名>.json}（自定义 {@code meta-data-custom/class} 优先于生成
+ *       {@code meta-data/class}；兼容同目录下不带包路径的 {@code <类名>.json}）；找到就用定义里的属性；</li>
  *   <li>找不到再把全称当作 Java 类，走 {@code Class.forName}；</li>
  *   <li>两边都不存在 → 报错，并明确指出两种合法写法。</li>
  * </ol>
@@ -59,8 +60,8 @@ public final class MetaResultTypeResolver {
 			LOG.log(Level.FINE, "resultType ''{0}'' is neither a meta-class definition nor a Java class",
 					fqn.value());
 			throw new MetaSqlException("resultType '" + fqn.value() + "' cannot be resolved: no meta-class"
-					+ " definition at spec/" + fqn.packageName().replace('.', '/') + "/" + fqn.simpleName()
-					+ ".json (or the legacy spec/" + fqn.simpleName() + ".json), and no such Java class on the"
+					+ " definition at meta-data-custom/class/" + fqn.packageName().replace('.', '/') + "/"
+					+ fqn.simpleName() + ".json (or meta-data/class/...), and no such Java class on the"
 					+ " classpath");
 		}
 	}

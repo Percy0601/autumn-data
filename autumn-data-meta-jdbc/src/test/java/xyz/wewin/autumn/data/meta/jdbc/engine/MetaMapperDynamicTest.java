@@ -63,8 +63,8 @@ class MetaMapperDynamicTest {
 	private static final MetaEntityRegistry ENTITIES = new MetaEntityRegistry();
 
 	/**
-	 * 使用方手写的自定义语句区（spec/xml）：框架只读，绝不改写；七条默认语句在另一份 auto/xml 里，
-	 * 两份文件由语句库按 id 合并，这里的 {@code selectList/selectCount/insert} 与默认语句共存。
+	 * 使用方手写的自定义语句区（meta-data-custom/xml）：框架只读，绝不改写；七条默认语句在另一份框架生成的
+	 * meta-data/xml 里，两份文件由语句库按 id 合并，这里的 {@code selectList/selectCount/insert} 与默认语句共存。
 	 */
 	private static final String CUSTOM_STATEMENTS = """
 			<?xml version="1.0" encoding="UTF-8"?>
@@ -143,8 +143,13 @@ class MetaMapperDynamicTest {
 
 	private MetaTableRegistry registry;
 
+	/** 生成根（meta-data）：框架生成的默认语句落 {metaDirectory}/xml。 */
 	@TempDir
-	Path xmlDirectory;
+	Path metaDirectory;
+
+	/** 自定义根（meta-data-custom）：手写语句落 {customDirectory}/xml，框架只读。 */
+	@TempDir
+	Path customDirectory;
 
 	@BeforeEach
 	void setUp() throws Exception {
@@ -169,7 +174,7 @@ class MetaMapperDynamicTest {
 			statement.execute("INSERT INTO customer (customer_no, customer_name, region) VALUES "
 					+ "('C1', '北京客户', 'north'), ('C2', '上海客户', 'east')");
 		}
-		// 预置一份「使用方手写」的 spec/XML：框架只读，默认语句在首次访问时另写到 auto/XML。
+		// 预置一份「使用方手写」的自定义 XML（meta-data-custom/xml）：框架只读，默认语句在首次访问时另写到生成根 meta-data/xml。
 		Path file = statementFile();
 		Files.createDirectories(file.getParent());
 		Files.writeString(file, CUSTOM_STATEMENTS);
@@ -177,22 +182,25 @@ class MetaMapperDynamicTest {
 		AutumnJdbc jdbc = new AutumnJdbc(this.connectionSource, new H2Dialect(), FetchPolicy.defaults());
 		this.registry = new MetaTableRegistry(this.dataSource, new H2Dialect(), Set.of("deleted_flag"));
 		MetaSqlGenerator generator = new MetaSqlGenerator(new H2Dialect());
-		MetaSqlFileStore statements = new MetaSqlFileStore(MetaDirectories.of(this.xmlDirectory.toString()),
+		MetaSqlFileStore statements = new MetaSqlFileStore(directories(),
 				getClass().getClassLoader(), 10_000, generator, true);
 		this.client = new MetaMapperClient("test", jdbc, this.connectionSource, this.registry,
 				ENTITIES, new MetaPlanCache(), 1000, statements);
 	}
 
-	/** 手写语句放在 spec/xml；命名空间是 default，路径扁平，与池名无关。 */
-	private Path statementFile() {
-		return MetaDirectories.of(this.xmlDirectory.toString())
-				.specXmlDirectory("default").resolve("form_order.xml");
+	/** 生成根（meta-data）与自定义根（meta-data-custom）各占一个临时目录。 */
+	private MetaDirectories directories() {
+		return MetaDirectories.of(this.metaDirectory.toString(), this.customDirectory.toString());
 	}
 
-	/** 框架生成的默认语句放在 auto/xml，与 spec 完全分离。 */
+	/** 手写语句放在自定义根 meta-data-custom/xml；命名空间是 default，路径扁平，与池名无关。 */
+	private Path statementFile() {
+		return directories().customXmlDirectory("default").resolve("form_order.xml");
+	}
+
+	/** 框架生成的默认语句放在生成根 meta-data/xml，与自定义文件完全分离。 */
 	private Path autoStatementFile() {
-		return MetaDirectories.of(this.xmlDirectory.toString())
-				.autoXmlDirectory("default").resolve("form_order.xml");
+		return directories().autoXmlDirectory("default").resolve("form_order.xml");
 	}
 
 	@Test
@@ -364,7 +372,7 @@ class MetaMapperDynamicTest {
 	@Test
 	void staticFacadeUsesDefaultPoolAndBoundHandle() {
 		MetaMapperOptions options = new MetaMapperOptions(1000, FetchPolicy.defaults(), Set.of("deleted_flag"),
-				this.xmlDirectory.toString(), true);
+				this.metaDirectory.toString(), this.customDirectory.toString(), true);
 		MetaMapper.install(MetaMapperEngine.forDataSource("default", this.dataSource, options));
 
 		MetaClass entity = MetaMapper.defaultClient().newEntity("form_order");
@@ -398,8 +406,8 @@ class MetaMapperDynamicTest {
 	}
 
 	@Test
-	void autoAndSpecFilesStaySeparateAndSpecIsNeverRewritten() throws Exception {
-		// ① 首次访问生成 auto/xml，spec/xml 里的手写语句一个字都不动
+	void autoAndCustomFilesStaySeparateAndCustomIsNeverRewritten() throws Exception {
+		// ① 首次访问生成 meta-data/xml，meta-data-custom/xml 里的手写语句一个字都不动
 		this.client.save(row("form_order", "order_no", "G001", "status", 1));
 		assertThat(this.client.statementIds("form_order")).contains("findList", "findPage", "findOne", "findById",
 				"save", "update", "delete", "selectList");
@@ -410,7 +418,7 @@ class MetaMapperDynamicTest {
 				.doesNotContain("id=\"selectList\"");
 		assertThat(this.client.selectCount("form_order", "selectCount", params())).isEqualTo(1);
 
-		// ② 表结构变化：auto 整份重写，spec 仍然原样
+		// ② 表结构变化：auto 整份重写，自定义文件仍然原样
 		try (Connection connection = this.dataSource.getConnection(); Statement statement = connection.createStatement()) {
 			statement.execute("ALTER TABLE form_order ADD COLUMN remark VARCHAR(64)");
 		}
@@ -492,7 +500,7 @@ class MetaMapperDynamicTest {
 		assertThat(this.client.execute("form_order", "dropById", params("id", first.get("id")))).isEqualTo(1);
 		assertThat(this.client.findById("form_order", first.get("id"))).isEmpty();
 
-		// 自定义语句只在 spec，默认语句只在 auto，两份文件互不改写
+		// 自定义语句只在 meta-data-custom/xml，默认语句只在 meta-data/xml，两份文件互不改写
 		assertThat(Files.readString(file)).doesNotContain("AUTUMN-DATA GENERATED")
 				.contains("id=\"byStatus\"", "id=\"orderNosByIds\"", "id=\"dropById\"");
 		assertThat(Files.readString(autoStatementFile())).contains("AUTUMN-DATA GENERATED fingerprint=", "id=\"findOne\"");
@@ -898,7 +906,7 @@ class MetaMapperDynamicTest {
 		this.client.save(row("form_order", "order_no", "RG-1", "amount", "30.00", "status", 1));
 		this.client.save(row("form_order", "order_no", "RG-2", "amount", "60.00", "status", 1));
 
-		// 同 id 的自定义语句写进 spec 文件，spec 优先于 auto：findOne 改按金额倒序取第一条
+		// 同 id 的自定义语句写进 meta-data-custom/xml，自定义优先于 auto：findOne 改按金额倒序取第一条
 		String file = Files.readString(statementFile());
 		Files.writeString(statementFile(), file.replace("</mapper>", """
 				    <select id="findOne">
@@ -913,7 +921,7 @@ class MetaMapperDynamicTest {
 		assertThat(this.client.findOne("form_order", params("status", 1)).orElseThrow().getString("order_no"))
 				.isEqualTo("RG-2");
 
-		// 表结构变化刷新后，auto 重写、spec 里的覆盖语义不变
+		// 表结构变化刷新后，auto 重写、自定义文件里的覆盖语义不变
 		try (Connection connection = this.dataSource.getConnection(); Statement statement = connection.createStatement()) {
 			statement.execute("ALTER TABLE form_order ADD COLUMN remark VARCHAR(64)");
 		}
@@ -972,7 +980,7 @@ class MetaMapperDynamicTest {
 		this.client.ensureStatementFile("form_order");
 		Map<String, Object> stats = this.client.cacheStats();
 		assertThat(stats).containsEntry("pool", "test")
-				.containsKeys("tables", "entityModels", "statementTables", "specTables", "compiledShapes",
+				.containsKeys("tables", "entityModels", "statementTables", "customTables", "compiledShapes",
 						"tableLimit", "entityLimit", "statementLimit", "planLimit");
 		assertThat(((Number) stats.get("tables")).longValue()).isGreaterThanOrEqualTo(1);
 		assertThat(((Number) stats.get("entityModels")).longValue()).isGreaterThanOrEqualTo(1);

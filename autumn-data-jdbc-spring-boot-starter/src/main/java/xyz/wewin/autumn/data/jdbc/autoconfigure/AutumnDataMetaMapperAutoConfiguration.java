@@ -64,8 +64,8 @@ public class AutumnDataMetaMapperAutoConfiguration {
 		AutumnDataMetaProperties takeover = metaProperties.getIfAvailable();
 		String takeoverPool = takeover == null ? null : takeover.getDefaultPoolName();
 		MetaMapperOptions options = new MetaMapperOptions(properties.getDefaultListLimit(), fetchPolicy,
-				properties.getLogicDeleteColumns(), properties.getMetaDirectory(), properties.isGenerateFiles(),
-				properties.getTableCacheSize(), properties.getStatementCacheSize());
+				properties.getLogicDeleteColumns(), properties.getMetaDirectory(), properties.getCustomDirectory(),
+				properties.isGenerateFiles(), properties.getTableCacheSize(), properties.getStatementCacheSize());
 		boolean takeoverMode = takeoverPool != null && !takeoverPool.isBlank();
 		MetaMapperEngine engine = takeoverMode
 				? MetaMapperEngine.forDataSource(takeoverPool, dataSource, options, SpringConnectionSource::new,

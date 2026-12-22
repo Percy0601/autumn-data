@@ -35,13 +35,13 @@ class MetaModelStoreDefinitionTest {
 			""";
 
 	@TempDir
-	Path spec;
+	Path customRoot;
 
 	@Test
 	void loadsDefinitionByPackagePath() throws IOException {
-		write(this.spec.resolve("PUBLIC/DEMO_ORDER.json"), DEFINITION);
+		write(this.customRoot.resolve("PUBLIC/DEMO_ORDER.json"), DEFINITION);
 
-		MetaClass definition = new MetaModelStore(this.spec, false, 16).definition("PUBLIC.DEMO_ORDER")
+		MetaClass definition = new MetaModelStore(this.customRoot, false, 16).definition("PUBLIC.DEMO_ORDER")
 				.orElseThrow();
 
 		assertThat(definition.getName()).isEqualTo("DEMO_ORDER");
@@ -55,9 +55,9 @@ class MetaModelStoreDefinitionTest {
 
 	@Test
 	void fallsBackToLegacyFlatFile() throws IOException {
-		write(this.spec.resolve("DEMO_ORDER.json"), DEFINITION);
+		write(this.customRoot.resolve("DEMO_ORDER.json"), DEFINITION);
 
-		MetaClass definition = new MetaModelStore(this.spec, false, 16).definition("PUBLIC.DEMO_ORDER")
+		MetaClass definition = new MetaModelStore(this.customRoot, false, 16).definition("PUBLIC.DEMO_ORDER")
 				.orElseThrow();
 
 		assertThat(definition.getName()).isEqualTo("DEMO_ORDER");
@@ -80,23 +80,23 @@ class MetaModelStoreDefinitionTest {
 
 	@Test
 	void unknownFullNameIsEmpty() {
-		assertThat(new MetaModelStore(this.spec, false, 16).definition("PUBLIC.NOT_THERE")).isEmpty();
+		assertThat(new MetaModelStore(this.customRoot, false, 16).definition("PUBLIC.NOT_THERE")).isEmpty();
 	}
 
 	@Test
 	void legacyFileWithDifferentFullNameIsNotUsed() throws IOException {
-		write(this.spec.resolve("DEMO_ORDER.json"), """
+		write(this.customRoot.resolve("DEMO_ORDER.json"), """
 				{ "name" : "SOMETHING_ELSE", "namespace" : "PUBLIC", "properties" : [] }
 				""");
 
-		assertThat(new MetaModelStore(this.spec, false, 16).definition("PUBLIC.DEMO_ORDER")).isEmpty();
+		assertThat(new MetaModelStore(this.customRoot, false, 16).definition("PUBLIC.DEMO_ORDER")).isEmpty();
 	}
 
 	@Test
 	void applyFindsDefinitionUnderNamespaceDirectory() throws IOException {
-		write(this.spec.resolve("PUBLIC/DEMO_ORDER.json"), DEFINITION);
+		write(this.customRoot.resolve("PUBLIC/DEMO_ORDER.json"), DEFINITION);
 
-		MetaTable merged = new MetaModelStore(this.spec, false, 16).apply(table());
+		MetaTable merged = new MetaModelStore(this.customRoot, false, 16).apply(table());
 
 		assertThat(merged.columns()).extracting(MetaProperty::getName)
 				.containsExactly("order_no", "amount", "extra_col");

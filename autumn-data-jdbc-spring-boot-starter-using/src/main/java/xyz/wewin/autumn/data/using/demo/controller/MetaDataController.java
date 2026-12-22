@@ -111,7 +111,7 @@ public class MetaDataController {
 	 *
 	 * <p>示例：{@code GET /metadata/rows?qty=3}、{@code GET /metadata/rows?table=meta_course&page=1&size=5}，
 	 * 不带任何条件即按主键顺序翻页。范围、模糊、排序、IN 这类条件属于语句资产，
-	 * 写在 spec XML 的自定义语句里用 {@code selectPage/selectList} 调用。</p>
+	 * 写在 {@code meta-data-custom/xml} 的自定义语句里用 {@code selectPage/selectList} 调用。</p>
 	 *
 	 * @param params 全部查询参数，含控制键与列条件
 	 * @return 命中的条件、分页信息与本页行

@@ -29,7 +29,9 @@ import xyz.wewin.autumn.data.meta.jdbc.support.MetaClassNames;
 import xyz.wewin.autumn.data.meta.jdbc.support.MetaDirectories;
 
 /**
- * 实体定义仓库：{@code {根}/{命名空间}-default/spec/...}（默认命名空间扁平到 {@code {根}/spec/...}）。
+ * 实体定义仓库：读链 = 使用方手写的自定义目录 {@code meta-data-custom/class/...}（默认命名空间扁平，
+ * 业务命名空间为 {@code meta-data-custom/class/{命名空间}-default/...}）在前，框架生成的
+ * {@code meta-data/class/...} 在后；生成的模板落 {@code meta-data/class/}，自定义文件框架只读。
  *
  * <p>定义里描述的是表结构、列类型与业务语义，与连哪个数据源无关，所以目录只按命名空间分层，
  * 读写池共用同一份定义。</p>
@@ -40,15 +42,16 @@ import xyz.wewin.autumn.data.meta.jdbc.support.MetaDirectories;
  *
  * <h2>两种寻址方式</h2>
  * <ul>
- *   <li><b>按表</b>：{@code spec/{namespace}/{表名}.json} 优先，兼容旧的 {@code spec/{表名}.json}；
+ *   <li><b>按表</b>：{@code class/{namespace}/{表名}.json} 优先，兼容扁平 {@code class/{表名}.json}；
  *       这个文件同时承担“类定义 + 表结构解释”两个职责，由 {@link #apply(MetaTable)} 合并。</li>
  *   <li><b>按全称</b>：MetaClass 全称 = {@code namespace + "." + name}（如 {@code PUBLIC.DEMO_ORDER}），
- *       文件路径按标准 Java 包的约定把点换成目录：{@code spec/PUBLIC/DEMO_ORDER.json}；
- *       同时兼容同目录下不带包路径的 {@code spec/DEMO_ORDER.json}。</li>
+ *       文件路径按标准 Java 包的约定把点换成目录：{@code class/PUBLIC/DEMO_ORDER.json}
+ *       （自定义目录 {@code meta-data-custom/class/PUBLIC/DEMO_ORDER.json} 优先于生成目录
+ *       {@code meta-data/class/PUBLIC/DEMO_ORDER.json}）；同时兼容同目录下不带包路径的 {@code DEMO_ORDER.json}。</li>
  * </ul>
  *
- * <p>文件由使用方维护，框架<b>只在缺失时按库结构生成一份模板</b>、之后永不重写；
- * 定义里的列在库里不存在时丢弃并告警。解析结果按「文件 + 修改时间 + 大小」进有界 LRU，
+ * <p>手写的自定义文件由使用方维护，框架只读；生成的 {@code meta-data/class/} 文件<b>只在缺失时按库结构生成一份模板</b>、
+ * 之后永不重写。定义里的列在库里不存在时丢弃并告警。解析结果按「文件 + 修改时间 + 大小」进有界 LRU，
  * 改过下次就生效，不重启。</p>
  */
 public final class MetaModelStore {
@@ -60,10 +63,10 @@ public final class MetaModelStore {
 	/** 实体定义目录（读链，按优先级）。 */
 	private final List<Path> readDirectories;
 
-	/** classpath 上的实体定义根（{@code .../spec}，按优先级）。 */
+	/** classpath 上的实体定义根（自定义 {@code meta-data-custom/class} 在前、生成 {@code meta-data/class} 在后，按优先级）。 */
 	private final List<String> classpathPrefixes;
 
-	/** 生成模板的落点：第一个可写目录根的 spec。 */
+	/** 生成模板的落点：生成链第一个可写目录根的 class 目录。 */
 	private final Path writeDirectory;
 
 	private final boolean generateFiles;
@@ -73,9 +76,9 @@ public final class MetaModelStore {
 	private final MetaCache<String, Map<String, Object>> definitions;
 
 	/**
-	 * 单目录兼容构造：只读 / 只写这一个 spec 目录，不叠加 classpath。
+	 * 单目录兼容构造：只读 / 只写这一个定义目录，不叠加 classpath。
 	 *
-	 * @param directory     定义目录（{@code .../{ns}-default/spec}）；{@code null} 表示不读不写
+	 * @param directory     定义目录（{@code .../class}）；{@code null} 表示不读不写
 	 * @param generateFiles 目录里没有该表定义时是否按库结构生成一份模板
 	 * @param maximumSize   定义条目上限
 	 */
@@ -95,9 +98,10 @@ public final class MetaModelStore {
 	 */
 	public MetaModelStore(MetaDirectories directories, String namespace, boolean generateFiles, int maximumSize,
 			ClassLoader classLoader) {
-		this(directories == null ? List.of() : directories.specDirectories(namespace),
-				directories == null ? List.of() : directories.specClasspathPrefixes(namespace),
-				directories == null ? null : directories.specDirectory(namespace), generateFiles,
+		// 读链：手写自定义 class 优先，其后是框架生成的 class；生成模板落 meta-data/class/。
+		this(directories == null ? List.of() : directories.definitionDirectories(namespace),
+				directories == null ? List.of() : directories.definitionClasspathPrefixes(namespace),
+				directories == null ? null : directories.classDirectory(namespace), generateFiles,
 				maximumSize, classLoader);
 	}
 
@@ -133,8 +137,8 @@ public final class MetaModelStore {
 	/**
 	 * 按 MetaClass 全称取一份独立定义（不依赖数据库、不合并表结构）。
 	 *
-	 * <p>解析顺序：包路径文件 {@code spec/<包路径>/<类名>.json} → 兼容旧布局
-	 * {@code spec/<类名>.json}。找不到返回 {@link Optional#empty()}，由调用方决定回退到 Java 类还是报错。</p>
+	 * <p>解析顺序：包路径文件（先自定义 class 后生成的 class）→ 兼容同目录下不带包路径的 {类名}.json。
+	 * 找不到返回 {@link Optional#empty()}，由调用方决定回退到 Java 类还是报错。</p>
 	 */
 	public Optional<MetaClass> definition(String fullyQualifiedName) {
 		MetaClassNames.Fqn fqn = MetaClassNames.parse(fullyQualifiedName);
@@ -252,7 +256,7 @@ public final class MetaModelStore {
 		return definition == null ? null : new Located(file, definition);
 	}
 
-	/** 生成一份定义模板：规范布局 {@code spec/{namespace}/{表名}.json}；已存在就不动。 */
+	/** 生成一份定义模板：规范布局 {@code class/{包路径}/{表名}.json}；已存在就不动。 */
 	private Path generateTemplate(MetaTable fromDatabase) {
 		if (!this.generateFiles || this.writeDirectory == null) {
 			return null;

@@ -15,8 +15,8 @@ import xyz.wewin.autumn.data.meta.jdbc.metadata.MetaTable;
  * {@code findById} / {@code save} / {@code update} / {@code delete}。语法就是
  * {@code autumn-data-common} 那套 MyBatis 风格 XML，不另起炉灶。</p>
  *
- * <p>这份文档落在 {@code auto/xml/{表}.xml}，整份归框架所有：表结构变化时整份重写，
- * 使用方不要改它。自定义语句写在 {@code spec/xml/{表}.xml}，框架从不改写，按 id 覆盖同名默认语句
+ * <p>这份文档落在 {@code meta-data/xml/{表}.xml}（运行时自动生成），整份归框架所有：表结构变化时整份重写，
+ * 使用方不要改它。自定义语句写在 {@code meta-data-custom/xml/{表}.xml}，框架从不改写，按 id 覆盖同名默认语句
  * —— 两份文件由 {@link MetaSqlFileStore} 合并，职责边界干净。</p>
  *
  * <p>三条 select 只差执行方式，条件抽成 {@code <sql id="__autumn_where">} 片段共用，
@@ -70,13 +70,13 @@ public final class MetaSqlGenerator {
 		return product.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]", "");
 	}
 
-	/** 生成完整的 auto XML 文档（整份归框架，表结构变化整份重写）。 */
+	/** 生成完整的默认语句 XML 文档（整份归框架，表结构变化整份重写）。 */
 	public String fullDocument(MetaTable table, String namespace) {
 		StringBuilder out = new StringBuilder(5120);
 		out.append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
 		out.append("<!-- AUTUMN-DATA GENERATED fingerprint=").append(fingerprint(table)).append(" -->\n");
 		out.append("<!-- 本文件由框架按表结构自动生成，表结构变化会整份重写；不要改这里。 -->\n");
-		out.append("<!-- 自定义语句写在 spec/xml/{表名}.xml，框架从不改写，同名 id 覆盖本文件的默认语句。 -->\n");
+		out.append("<!-- 自定义语句写在 meta-data-custom/xml/{表名}.xml，框架从不改写，同名 id 覆盖本文件的默认语句。 -->\n");
 		out.append("<!-- 语法与 MyBatis 一致：#{} 绑定、${} 标识符、<if>/<where>/<trim>/<foreach>/<choose>、<sql>/<include>。 -->\n");
 		out.append("<mapper namespace=\"").append(escape(namespace)).append("\">\n\n");
 		out.append(blockBody(table));

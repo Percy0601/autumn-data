@@ -212,7 +212,7 @@ public final class MetaMapperEngine {
 				options.tableCacheSize(), MetaMapperEngine.class.getClassLoader());
 		MetaTableRegistry registry = new MetaTableRegistry(dataSource, dialect, options.logicDeleteColumns(),
 				models, options.tableCacheSize());
-		// 唯一的语句库：auto/xml（框架生成）+ spec/xml（使用方手写），按 命名空间/表名 寻址。
+		// 唯一的语句库：meta-data/xml（框架运行时生成）+ meta-data-custom/xml（使用方手写），按 命名空间/表名 寻址。
 		// 路径里没有池名：读池、写池连的是同一套库，共用同一份语句与同一份解析结果。
 		MetaSqlGenerator generator = new MetaSqlGenerator(dialect);
 		MetaSqlFileStore statements = new MetaSqlFileStore(directories,
@@ -253,7 +253,7 @@ public final class MetaMapperEngine {
 
 	/**
 	 * 指定池 + 命名空间的客户端：在池客户端上切一个轻量命名空间视图，共享全部注册表与缓存。
-	 * 语句落到 {@code {根}/{命名空间}-default/{spec|auto}/xml/{表名}.xml}，与池名无关。
+	 * 语句落到 {@code meta-data/xml/[{命名空间}-default/]{表名}.xml}，与池名无关。
 	 */
 	public MetaMapperClient client(String poolName, String namespace) {
 		return client(poolName).forNamespace(namespace);

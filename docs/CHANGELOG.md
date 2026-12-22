@@ -3,6 +3,36 @@
 本文收录 README 精简前的开发进度清单（迁移于 2026-11-23），保留当时的实现细节与技术取舍。
 当前能力以 [README.md](../README.md) 与 [docs/meta-dynamic-crud.md](meta-dynamic-crud.md) 为准。
 
+## 2026-12-22 自定义目录定名 meta-data-custom（与生成根同构）
+
+- [x] 使用方手写资产从旧 `spec/` 独立成与生成根 `meta-data` **同构**的只读根 `meta-data-custom`
+      （下同 `xml/`、`class/`；默认命名空间扁平、业务命名空间套 `{命名空间}-default/`），**优先读取**：
+      同 id 自定义 XML 覆盖生成默认语句，定义文件按 `customClassDirectories` 在前、`classDirectories` 在后。
+      框架只写生成链第一个可写根，自定义根绝不写入；旧 `{根}/spec/...` 布局不再读取。
+- [x] `MetaMapperOptions` 新增 `customDirectory`（默认 `meta-data-custom`），Spring 属性新增
+      `autumn.data.meta.mapper.custom-directory`；两条链各自遵守约定优于配置（默认名走
+      `/opt/<根名> > 工程内 <根名> > classpath`，自定义系统目录为同父目录名加 `-custom`）。
+      旧 5/6/7 参构造器保留但自定义链置空。
+- [x] `MetaDirectories` 删除 `SPEC`、`spec*`、`scope*`，新增 `DEFAULT_CUSTOM_ROOT`、`custom*`、
+      `definitionDirectories` / `definitionClasspathPrefixes`；`MetaSqlFileStore` 的 spec 术语全量改为 custom
+      （缓存 stats key `specTables` → `customTables`）；starter `AutumnDataNativeHints` 增加
+      `meta-data-custom/**` 资源 pattern 与 XML resultType 扫描。
+- [x] 测试资源与 docs 示例迁到 `meta-data-custom/{xml,class}/...`；`MetaDirectoriesTest` 新增同构布局、
+      自定义优先、约定链兜底用例；全量 `mvn -B test` 8 模块通过。
+
+## 2026-12-22 生成目录重定义：meta-data/{xml,class}
+
+- [x] 框架生成物从 `{根}/auto/xml/{表名}.xml`、`{根}/spec/{包路径}/{表名}.json` 改为
+      `{根}/xml/{表名}.xml`（生成的默认语句）与 `{根}/class/{包路径}/{表名}.json`（生成的 MetaClass 定义），
+      业务命名空间套在类型目录下（`{根}/xml/{命名空间}-default/`、`{根}/class/{命名空间}-default/`）。
+- [x] `MetaDirectories`：删除 `AUTO` 常量，新增 `CLASS`、`classDirectory(s)`、`definitionDirectories`、
+      `classClasspathPrefixes`、`definitionClasspathPrefixes`；`autoXml*` 改指向 `xml/`。
+      `MetaModelStore` 读链改为「手写 spec 优先，生成的 class 在后」，生成模板落 `class/`。
+- [x] 使用方手写的 `spec/`（`spec/xml`、`spec/{包路径}/{表名}.json`）暂保持旧布局与优先级（spec 覆盖生成的语句），
+      新布局留待后续确定。
+- [x] 演示模块可写根 `target/autumn-meta` 改为 `target/meta-data`；`MetaSingleDataSourceTest`、
+      `MetaDirectoriesTest` 增加 `xml/`、`class/` 布局断言；文档与示例注释同步。
+
 ## 2026-12-21 动态表保存接入 Spring 声明式事务
 
 - [x] `starter-using` 的 `MetaTransactionService` 恢复实现并改为挂在当前 `meta_student` 演示表上：
