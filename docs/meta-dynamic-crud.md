@@ -210,6 +210,98 @@ SQL 方言与静态线完全共用 `autumn-data-common` 的 XML AST：`#{}` 解�
 （`a != null` / `a == 'x'` / `!a` / `a && b`），另有内置谓词 `changed('col')` 读实体变更集，
 区分「这一列没动」和「显式置 NULL」。`<resultMap>` 在解析期展开成「结果列 → 属性名」映射。
 
+## XML 文件驱动的自定义查询（不挂表，`MetaCustomMapper`）
+
+表驱动之外，还可以按「**XML 文件路径 + 语句 id**」直接调用一份自定义查询 XML，不挂在任何表下，
+适合联表 join、聚合 group by、函数、子查询这类复杂查询。示例：
+[`meta-data-custom/xml/report/student_report.xml`](../meta-data-custom/xml/report/student_report.xml)。
+
+**和 `MetaMapper` 完全分开**：`MetaMapper` / `MetaMapperClient` 的表驱动 API 保持原样，第一个参数永远是表名；
+XML 驱动是独立门面 `MetaCustomMapper`（默认池静态方法），第一个参数是 XML 文件路径，第二个是语句 id，
+返回泛型（`MetaClass` 或调用方声明的 VO）。多数据源用 `MetaMapper.of(pool)` 拿到的 `MetaMapperClient`
+上的同名 `xml*` 方法（`xmlSelectList / xmlSelectOne / xmlSelectCount / xmlSelectPage / xmlSqlFor / xmlStatementIds`）。
+
+**约定**：自定义 XML 只承载**查询类** `<select>`——列表 / 单行 / count / group by / 分页都是查询；
+写操作（新增 / 修改 / 删除）用框架默认的 `save / update / delete`，不在自定义 XML 里写。
+门面没有 `execute`；文件里的 `<insert>/<update>/<delete>` 不会被列出（`statementIds` 只列 `<select>`），
+调用报「only support `<select>`」。
+
+| 方法 | 说明 |
+|---|---|
+| `selectList(xmlPath, id, criteria[, limit][, type])` | 列表；`limit` 只跑一条 SELECT 不 count；`type` 为 VO 类 |
+| `selectOne(xmlPath, id, criteria[, type])` | 单行，自动限 1 行，返回 `Optional` |
+| `selectCount(xmlPath, id, criteria)` | 返回单个数字的 `<select>`：`COUNT(*)`、group by 计数、`SUM` 等 |
+| `selectPage(xmlPath, id, criteria, pageable[, type])` | 分页，计数自动包一层 `SELECT COUNT(*) FROM (...)`，group by 也能翻页 |
+| `sqlFor(xmlPath, id, criteria)` | 只抽取不执行，看渲染后的 SQL 与绑定值 |
+| `statementIds(xmlPath)` | 列文件里可调用的查询语句 id |
+| `criteria()` | 新建 `MetaCriteria` 条件构造器；各查询方法也可传 `null` 表示无条件 |
+
+**条件参数是 `MetaCriteria`**（与表驱动共用同一个条件构造器，不挂表的 SQL 也能用
+`eq/ne/gt/ge/lt/le/like/likeLeft/likeRight/notLike/in/notIn/between/notBetween/isNull/isNotNull`
+以及 `and(..)/or(..)/not(..)` 嵌套分组与 `orderBy`）。条件列写自定义 SQL 里的列或别名限定列
+（`column` / `alias.column`，只允许 ASCII 字母数字 `_` `$` 与点分段，不做表元数据校验、不加引号、
+不追加逻辑删除过滤），值仍然全部走 `?` 绑定。
+
+XML 用两个框架占位符接收条件，语句不声明却传了对应条件会直接报错（不静默忽略）：
+
+| 占位符 | 展开结果 |
+|---|---|
+| `${criteria}` | 有条件是 `" AND (" + 条件 + ")"`，无条件为空串。推荐写 `<where>${criteria}</where>`（`<where>` 自动剥掉首部 `AND` 并补 `WHERE`）；已有 `WHERE ...` 的语句直接接在后面（如 `WHERE e.status = 1 ${criteria}`） |
+| `${criteria.orderBy}` | 有排序是 `" ORDER BY 列 ASC/DESC, ..."`，无排序为空串；放在语句排序位置 |
+
+**XML 文件路径解析**（相对路径以自定义链的 `{根}/xml/` 为根，文件放在自定义根 `xml/` 下任意子目录、任意文件名）：
+
+1. `classpath:` 前缀：先按 `classpath:{自定义根}/xml/{路径}` 找，也接受 `classpath:meta-data-custom/xml/{路径}`；
+2. 绝对路径，或相对工作目录已存在的文件：直接读该文件；
+3. 相对路径（如 `report/student_report.xml`）：依次在 `{自定义根}/xml/`、`{自定义根}/` 下找，
+   最后找 classpath 的 `{根}/xml/` 前缀；不得含 `..`，必须以 `.xml` 结尾。
+
+**热重读**：文件进 XML 查询缓存，按「修改时间 + 长度」判活，改文件、先无后有、删掉再加回来都**不需要重启**；
+classpath 内资源按目标文件时间戳判活（打包进 jar 后固定）。
+
+**返回类型**：
+
+- 语句不写 `resultType`：返回按结果集列动态构造的 `MetaClass`（每列是一个属性，带 JDBC 类型，
+  `name` = 语句 id，`metaType` = DTO）；声明了 `<resultMap>` 时只映射点名的列（列别名 → 属性名）；
+  传 `MetaClass.class` 也走这条；
+- 语句写 `resultType`（全称）：写 MetaClass 定义全称返回该定义驱动的 `MetaClass`；
+  写 Java VO 类全称（普通类或 `record`）则用类型化重载 `selectList(..., XxxVo.class)` /
+  `selectOne(..., XxxVo.class)` / `selectPage(..., pageable, XxxVo.class)` 返回 VO；
+  非类型化重载遇到 Java 类 resultType 会提示改用类型化重载。
+
+```java
+// 自定义 XML 查询：第一个参数文件路径，第二个参数语句 id，第三个参数 MetaCriteria 条件
+MetaCriteria criteria = MetaCustomMapper.criteria()
+        .eq("s.id", 1L)
+        .like("c.course_name", "计算机")
+        .orderByAsc("s.id", "c.course_no");
+List<MetaClass> rows = MetaCustomMapper.selectList("report/student_report.xml", "studentCourses", criteria);
+Optional<MetaClass> best = MetaCustomMapper.selectOne("report/student_report.xml", "bestEnrollment",
+        MetaCustomMapper.criteria().in("c.course_no", "CS101", "MA201").not(w -> w.eq("s.name", "退课生")));
+long count = MetaCustomMapper.selectCount("report/student_report.xml", "courseCount",
+        MetaCustomMapper.criteria().eq("e.student_id", 1L));
+Page<MetaClass> stats = MetaCustomMapper.selectPage("report/student_report.xml", "courseStats",
+        MetaCustomMapper.criteria().notIn("c.course_no", "XX999"), Pageable.of(0, 2));  // group by 也能翻页
+MetaCustomMapper.statementIds("report/student_report.xml");          // 文件里可调用的查询语句 id
+
+// resultType 声明为 Java VO：用类型化重载，返回 VO 列表 / 分页
+List<CourseStat> vo = MetaCustomMapper.selectList("report/student_report.xml", "courseStatsVo",
+        MetaCustomMapper.criteria().gt("c.course_no", "A"), CourseStat.class);
+Page<CourseStat> voPage = MetaCustomMapper.selectPage("report/student_report.xml", "courseStatsVo",
+        null, Pageable.of(0, 2), CourseStat.class);
+```
+
+注意：`selectOne` 会自动限 1 行（SQL 里不要再写 `LIMIT 1`，否则会拼出两个 LIMIT）；
+`MetaCriteria` 的值不能为 `null`，要判空用 `isNull(column)` / `isNotNull(column)`；
+写操作走默认 `MetaMapper.save / update / delete`。
+
+HTTP 演示端点（独立控制器 `MetaCustomDataController`，原 `MetaDataController` 未改）：
+
+- `GET /metadata/custom/statements?file=report/student_report.xml`：列出文件里可调用的语句 id；
+- `POST /metadata/custom/query`：请求体 `{ "file": "report/student_report.xml", "id": "studentCourses", "mode": "list|one|count|page", "where": {"and":[{"field":"c.course_name","op":"like","value":"数据"},{"not":{"field":"s.id","op":"in","value":[2,3]}}]}, "orderBy": [{"field":"e.score","desc":true}], "page": 0, "size": 10 }`，
+  返回文件、语句 id、可用语句、条件回显、编译后的 `sql` 与绑定实参 `args`，以及按 `mode` 对应的
+  `rows` / `row` / `count` 或分页字段；语句 `resultType` 为 Java VO 时再传 `"type": "VO 全称"` 走类型化重载返回 VO。
+
 ## API
 
 ```java
@@ -237,7 +329,7 @@ order.set("status", 2);
 MetaMapper.update(order);                                    // 部分更新，写 null 才是置空
 MetaMapper.delete(order);                                    // 执行 XML 里的 delete 语句
 
-// 自定义语句
+// 自定义语句（表驱动：第一个参数传表名）
 client.selectList("form_order", "search", query);
 client.selectOne("form_order", "byOrderNo", query);
 client.selectCount("form_order", "countMatching", query);

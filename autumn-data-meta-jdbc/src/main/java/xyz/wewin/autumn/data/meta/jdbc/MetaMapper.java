@@ -45,6 +45,13 @@ import xyz.wewin.autumn.data.meta.jdbc.sql.MetaSqlGenerator;
  * 与默认语句共用列类型收口、执行计划缓存与分页计数）；更复杂的联表 / 函数 / 子查询仍写在
  * {@code meta-data-custom/xml} 的自定义语句里，用 {@code selectList/selectOne/selectCount/selectPage/execute} 按 id 调用。</p>
  *
+ * <p><b>不挂表的自定义查询</b>用 {@link MetaCustomMapper}：第一个参数是 XML 文件路径
+ * （{@code meta-data-custom/xml/} 下任意位置，如 {@code report/student_report.xml}、绝对路径或 {@code classpath:} 前缀），
+ * 第二个参数是语句 id，第三个参数是 {@link MetaCriteria} 条件（{@code null} 表示无条件；XML 里用
+ * {@code ${criteria}} / {@code ${criteria.orderBy}} 接收，列写 SQL 里的 {@code column} 或 {@code alias.column}），
+ * 返回值可以是 {@link MetaClass} 或调用方声明的 VO 泛型；它只支持查询类 {@code <select>}，
+ * 写操作仍走本类的 {@code save/update/delete}。</p>
+ *
  * <p><b>门面只留常用路径</b>：读只有 {@code findById/findOne/findList/findPage} 四条，
  * 总数就是 {@code findPage(...).total()}、存在性就是 {@code findOne(...).isPresent()}，
  * 不再提供 {@code count/exists/findByKey} 这类换个写法的同义方法；限行/计数走分页或命名语句。
@@ -214,7 +221,8 @@ public final class MetaMapper {
 	}
 
 	// ------------------------------------------------------------------
-	// 自定义语句：同一份 XML 里按 id 调用（默认池）
+	// 自定义语句：同一份 XML 里按 id 调用（默认池，表驱动）
+	// 不挂表的 XML 文件驱动自定义查询见 {@link MetaCustomMapper}
 	// ------------------------------------------------------------------
 
 	/** 只抽取不执行：看看这条命名语句拼成了什么、绑了哪几个值。 */

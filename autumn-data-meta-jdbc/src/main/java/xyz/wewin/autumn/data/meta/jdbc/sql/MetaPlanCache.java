@@ -23,6 +23,9 @@ import xyz.wewin.autumn.data.meta.jdbc.support.MetaCaches;
  */
 public final class MetaPlanCache {
 
+	/** 无表（XML 文件驱动）查询计划键前缀：以 {@code @} 开头，任何表名前缀都匹配不到。 */
+	private static final String XML_PREFIX = "@xml/";
+
 	private final MetaCache<String, MetaSqlPlan> plans;
 
 	public MetaPlanCache(int maximumSize) {
@@ -36,6 +39,15 @@ public final class MetaPlanCache {
 	/** 命中直接返回；未命中时编译一次并放进缓存。 */
 	public MetaSqlPlan plan(MetaTable table, MarkedSql marked) {
 		return this.plans.get(key(table, marked), ignored -> MetaPlanCompiler.compile(table, marked));
+	}
+
+	/**
+	 * XML 文件驱动的自定义查询（无表）：键里没有表名与结构指纹，只按 SQL 文本复用；
+	 * {@code @xml/} 前缀保证不会被 {@link #invalidate(String)} 的任何表名误清，只随
+	 * {@link #invalidateAll()} 一起清空。
+	 */
+	public MetaSqlPlan plan(MarkedSql marked) {
+		return this.plans.get(XML_PREFIX + marked.sql(), ignored -> MetaPlanCompiler.compile(marked));
 	}
 
 	/** 丢掉某张表已编过的全部形状。 */

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- MetaCustomDataControllerTest 用的自定义查询 XML（不挂表，按文件路径 + 语句 id 调用） -->
+<mapper namespace="using.custom_student_report">
+
+    <select id="students">
+        SELECT id, name, amount, qty FROM meta_student
+        <where>${criteria}</where>
+        ${criteria.orderBy}
+    </select>
+
+    <select id="studentCount">
+        SELECT COUNT(*) FROM meta_student WHERE qty IS NOT NULL ${criteria}
+    </select>
+
+    <!-- resultType 声明为 Java VO：控制器传 type 走类型化重载 -->
+    <select id="studentStatsVo" resultType="xyz.wewin.autumn.data.using.demo.dto.CourseStat">
+        SELECT name AS course_no, name AS course_name, qty AS enrolled, amount AS avg_score
+        FROM meta_student
+        <where>${criteria}</where>
+        ${criteria.orderBy}
+    </select>
+
+</mapper>

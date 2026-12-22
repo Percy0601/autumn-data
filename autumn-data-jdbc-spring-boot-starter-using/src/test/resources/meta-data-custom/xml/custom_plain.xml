@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mapper namespace="using.custom_plain">
+    <!-- 没写 ${criteria} 的语句：带条件调用应当明确报错而不是静默忽略 -->
+    <select id="allStudents">
+        SELECT id, name FROM meta_student
+    </select>
+</mapper>

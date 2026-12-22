@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+    XML 文件驱动的自定义查询示例：不挂任何表，按「XML 文件路径 + 语句 id + MetaCriteria 条件」调用。
+
+    位置：{自定义根}/xml/ 下的任意相对路径（这里自定义根是工程内的 meta-data-custom，
+         所以文件路径写 report/student_report.xml）；也可以传绝对路径或 classpath: 前缀。
+    约定：自定义 XML 只放查询类 <select>——列表 / 单行 / count / group by / 分页都走 select；
+         写操作（新增 / 修改 / 删除）用框架默认的 save / update / delete，不在自定义 XML 里写。
+    条件：第三个参数是 MetaCriteria（eq/like/in/notIn/between/and/or/not 分组等），列直接写本 SQL 里的
+         列或别名限定列（如 s.id、c.course_no）。XML 用两个框架占位符接收条件：
+           ${criteria}        —— WHERE 条件片段，展开为 " AND (条件)"，条件为空时为空串；
+                                 建议放进 <where>（<where> 会剥掉首部 AND 并补 WHERE），或放在已有 WHERE 后
+           ${criteria.orderBy} —— 排序片段，展开为 " ORDER BY 列 ASC/DESC"，没有排序时为空串
+         有条件的语句不写 ${criteria}、带排序不写 ${criteria.orderBy} 会直接报错，不会静默忽略条件。
+    调用（MetaCustomMapper 静态门面 / MetaMapper.of(pool) 得到的 MetaMapperClient 的 xml* 方法）：
+      MetaCustomMapper.selectList("report/student_report.xml", "studentCourses",
+              MetaCustomMapper.criteria().eq("s.id", 1L).like("c.course_name", "数据").orderByAsc("s.id", "c.course_no"))
+      MetaCustomMapper.selectOne("report/student_report.xml", "bestEnrollment",
+              MetaCustomMapper.criteria().eq("c.course_no", "MA201"))
+      MetaCustomMapper.selectCount("report/student_report.xml", "courseCount",
+              MetaCustomMapper.criteria().eq("e.student_id", 1L))
+      MetaCustomMapper.selectPage("report/student_report.xml", "courseStats",
+              MetaCustomMapper.criteria().notIn("c.course_no", "XX999"), Pageable.of(0, 2))
+      MetaCustomMapper.selectList("report/student_report.xml", "courseStatsVo", null, CourseStat.class)
+    返回类型：语句不写 resultType → 按结果集列动态造 MetaClass；写了 resultType → 按声明的 VO / MetaClass 全称映射。
+    改完保存即生效（按文件修改时间 + 长度判活重读），不需要重启；先无后有的文件、删掉再加回来的文件同样生效。
+-->
+<mapper namespace="report">
+
+    <!-- 选课明细（不挂表，默认返回动态 MetaClass）：student × enrollment × offering × course 四表 JOIN
+         条件与排序都交给 MetaCriteria：s.id / c.course_no / c.course_name / e.score 均可作条件列 -->
+    <select id="studentCourses">
+        SELECT s.id AS student_id, s.name AS student_name,
+               c.course_no, c.course_name, c.credit,
+               o.offering_no, o.term, o.class_time,
+               e.score
+        FROM meta_student s
+        JOIN meta_enrollment e ON e.student_id = s.id AND e.status = 1 AND e.deleted_flag = 0
+        JOIN meta_course_offering o ON o.id = e.offering_id AND o.deleted_flag = 0
+        JOIN meta_course c ON c.id = o.course_id
+        <where>${criteria}</where>
+        ${criteria.orderBy}
+    </select>
+
+    <!-- 聚合（group by，默认返回动态 MetaClass）：每门课的选课人数与平均分；selectPage 时计数自动包一层子查询 -->
+    <select id="courseStats">
+        SELECT c.course_no, c.course_name,
+               COUNT(e.id) AS enrolled,
+               AVG(e.score) AS avg_score
+        FROM meta_course c
+        LEFT JOIN meta_course_offering o ON o.course_id = c.id AND o.deleted_flag = 0
+        LEFT JOIN meta_enrollment e ON e.offering_id = o.id AND e.status = 1 AND e.deleted_flag = 0
+        <where>${criteria}</where>
+        GROUP BY c.course_no, c.course_name
+        ORDER BY enrolled DESC, c.course_no
+    </select>
+
+    <!-- 同一个 group by 查询，声明 resultType 为 Java VO：selectList(..., CourseStat.class) 返回 VO 列表 -->
+    <select id="courseStatsVo" resultType="xyz.wewin.autumn.data.using.demo.dto.CourseStat">
+        SELECT c.course_no,
+               c.course_name,
+               COUNT(e.id) AS enrolled,
+               AVG(e.score) AS avg_score
+        FROM meta_course c
+        LEFT JOIN meta_course_offering o ON o.course_id = c.id AND o.deleted_flag = 0
+        LEFT JOIN meta_enrollment e ON e.offering_id = o.id AND e.status = 1 AND e.deleted_flag = 0
+        <where>${criteria}</where>
+        GROUP BY c.course_no, c.course_name
+        ORDER BY enrolled DESC, c.course_no
+    </select>
+
+    <!-- 单个数字的 SELECT：供 selectCount 使用；已有 WHERE 后直接接 ${criteria}（展开为 AND (条件)） -->
+    <select id="courseCount">
+        SELECT COUNT(*)
+        FROM meta_enrollment e
+        WHERE e.status = 1 AND e.deleted_flag = 0 ${criteria}
+    </select>
+
+    <!-- 单行查询：供 selectOne 使用（selectOne 自动限 1 行，SQL 里不要再写 LIMIT；没命中返回 Optional.empty()） -->
+    <select id="bestEnrollment">
+        SELECT s.name AS student_name, c.course_name, e.score
+        FROM meta_enrollment e
+        JOIN meta_student s ON s.id = e.student_id
+        JOIN meta_course_offering o ON o.id = e.offering_id
+        JOIN meta_course c ON c.id = o.course_id
+        WHERE e.status = 1 AND e.deleted_flag = 0 AND e.score IS NOT NULL ${criteria}
+        ORDER BY e.score DESC, e.id
+    </select>
+
+</mapper>

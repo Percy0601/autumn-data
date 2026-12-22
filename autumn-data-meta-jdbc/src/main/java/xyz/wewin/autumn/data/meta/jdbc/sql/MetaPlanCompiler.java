@@ -32,4 +32,17 @@ public final class MetaPlanCompiler {
 		}
 		return new MetaSqlPlan(marked.sql(), slots);
 	}
+
+	/**
+	 * 编一个「无表」计划：XML 文件驱动的自定义查询不挂任何表结构，没有列类型可收口，
+	 * 所有槽都按普通值槽原样交给驱动。
+	 */
+	public static MetaSqlPlan compile(MarkedSql marked) {
+		List<String> refs = marked.refs();
+		List<MetaBindSlot> slots = new ArrayList<>(refs.size());
+		for (String ref : refs) {
+			slots.add(MetaBindSlot.ofValue(ref));
+		}
+		return new MetaSqlPlan(marked.sql(), slots);
+	}
 }

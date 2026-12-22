@@ -194,6 +194,31 @@ public final class MetaDirectories {
 		return directoryRoots(this.customRoots);
 	}
 
+	/**
+	 * 自定义链上所有磁盘根的 {@code {根}/xml} 目录（不分命名空间、不套 {@code -default}），
+	 * 供「XML 文件路径驱动」的自定义查询按相对路径定位文件。
+	 */
+	public List<Path> customXmlRootDirectories() {
+		List<Path> directories = new ArrayList<>(this.customRoots.size());
+		for (Root root : this.customRoots) {
+			if (!root.isClasspath()) {
+				directories.add(root.directory().resolve(XML));
+			}
+		}
+		return List.copyOf(directories);
+	}
+
+	/** 自定义链上所有 classpath 根的 {@code {根}/xml} 前缀（不分命名空间、不套 {@code -default}）。 */
+	public List<String> customXmlClasspathRoots() {
+		List<String> prefixes = new ArrayList<>(this.customRoots.size());
+		for (Root root : this.customRoots) {
+			if (root.isClasspath()) {
+				prefixes.add(joinPath(normalizePrefix(root.classpathPrefix()), XML));
+			}
+		}
+		return List.copyOf(prefixes);
+	}
+
 	/** 自定义读链里的 classpath 资源根前缀（按优先级，不带前后斜杠）。 */
 	public List<String> customClasspathRoots() {
 		return classpathRoots(this.customRoots);

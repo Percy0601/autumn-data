@@ -105,6 +105,54 @@ public final class SqlTemplate {
 		return new MarkedSql(sql.toString(), context.refs, context.values);
 	}
 
+	/**
+	 * 模板里是否使用了指定名字的 {@code ${name}} 变量（递归扫描所有分支）。
+	 * 用于在渲染前校验必要占位符：例如自定义 XML 查询收到非空 MetaCriteria 时，语句里必须有 {@code ${criteria}}。
+	 */
+	public boolean hasVariable(String name) {
+		return usesVariable(this.nodes, name);
+	}
+
+	private static boolean usesVariable(List<TemplateNode> nodes, String name) {
+		for (TemplateNode node : nodes) {
+			switch (node) {
+				case TemplateNode.Variable variable -> {
+					if (variable.expression().equalsIgnoreCase(name)) {
+						return true;
+					}
+				}
+				case TemplateNode.If ifNode -> {
+					if (usesVariable(ifNode.body(), name)) {
+						return true;
+					}
+				}
+				case TemplateNode.Choose choose -> {
+					for (TemplateNode.Choose.WhenBranch branch : choose.branches()) {
+						if (usesVariable(branch.body(), name)) {
+							return true;
+						}
+					}
+					if (usesVariable(choose.otherwise(), name)) {
+						return true;
+					}
+				}
+				case TemplateNode.ForEach forEach -> {
+					if (usesVariable(forEach.body(), name)) {
+						return true;
+					}
+				}
+				case TemplateNode.Trim trim -> {
+					if (usesVariable(trim.body(), name)) {
+						return true;
+					}
+				}
+				default -> {
+				}
+			}
+		}
+		return false;
+	}
+
 	// ------------------------------------------------------------------
 	// 遍历求值
 	// ------------------------------------------------------------------
@@ -216,6 +264,13 @@ public final class SqlTemplate {
 					+ context.params.keySet() + ")");
 		}
 		Object raw = context.params.get(name);
+		// 框架生成的 SQL 片段（如自定义查询的 ${criteria} / ${criteria.orderBy}）：
+		// 文本与槽位在同一次渲染里按顺序追加，片段自带 ? 占位及其 refs/values，不再过标识符白名单
+		if (raw instanceof MarkedSql fragment) {
+			context.refs.addAll(fragment.refs());
+			context.values.addAll(fragment.values());
+			return fragment.sql();
+		}
 		String value = raw == null ? "" : String.valueOf(raw);
 		if (!isIdentifierFragment(value)) {
 			throw new MetaSqlException("${" + name + "} expanded to something that is not an identifier fragment;"

@@ -3,6 +3,37 @@
 本文收录 README 精简前的开发进度清单（迁移于 2026-11-23），保留当时的实现细节与技术取舍。
 当前能力以 [README.md](../README.md) 与 [docs/meta-dynamic-crud.md](meta-dynamic-crud.md) 为准。
 
+## 2026-12-22 自定义查询补齐 XML 文件驱动（不挂表，只支持查询）
+
+- [x] 新增独立门面 `MetaCustomMapper`：「XML 文件路径 + 语句 id」驱动的自定义查询，不挂在任何表下，
+  也不生成默认语句。原有 `MetaMapper` / `MetaMapperClient` 的表驱动 API 保持原样（第一个参数永远是表名），
+  底层实现是 `MetaMapperClient` 上新增的 `xmlSqlFor / xmlSelectList / xmlSelectOne / xmlSelectCount /
+  xmlSelectPage / xmlStatementIds`；`MetaCustomMapper` 提供 `criteria()` 构造 `MetaCriteria` 条件。
+- [x] 自定义查询的条件参数是 `MetaCriteria`（不是 `MetaClass` 参数）：支持
+  `eq/ne/gt/ge/lt/le/like/likeLeft/likeRight/notLike/in/notIn/between/notBetween/isNull/isNotNull`
+  与 `and/or/not` 嵌套分组、`orderBy`；列按自定义 SQL 的 `column` / `alias.column` 自由引用校验
+  （ASCII 字母数字 `_$` 与点分段，不做表元数据校验、不追加逻辑删除过滤），值全部 `?` 绑定。
+  `SqlTemplate` 新增 `hasVariable(name)` 与 `MarkedSql` 片段注入；`MetaCriteria` 新增
+  `hasOrder / freeWhereSql / freeOrderBy`；XML 用 `${criteria}`（展开 `" AND (条件)"`，放
+  `<where>` 自动剥首部 AND）和 `${criteria.orderBy}`（展开 `" ORDER BY ..."`）接收，
+  条件/排序存在但模板未声明占位符直接抛 `MetaSqlException`。
+- [x] 约定自定义 XML 只承载查询类 `<select>`（列表 / 单行 / count / group by / 分页，返回 `MetaClass` 或 VO 泛型）；
+  文件里的 `<insert>/<update>/<delete>` 不被 `statementIds` 列出、调用报「only support `<select>`」；
+  写操作仍走默认 `save / update / delete`。
+- [x] `MetaSqlFileStore`：新增 `xmlFiles` 缓存与 `customQueryStatements / customQueryStatementIds /
+      requireCustomQuery`；路径按 `classpath:` → 绝对/工作目录存在文件 → 自定义链 `{根}/xml/`、
+      `{根}/` → classpath `{根}/xml/` 解析（禁 `..`，必须 `.xml` 结尾）；按修改时间 + 长度判活，
+      改文件 / 先无后有 / 删了再加都不需要重启。顺带修复：表级自定义文件在首次查询（尚无文件）后补入不生效。
+- [x] `MetaPlanCompiler.compile(MarkedSql)` / `MetaPlanCache.plan(MarkedSql)`：无表查询计划，槽全按普通值槽；
+      新增 `MetaXmlRowMapper`（无 `resultType` 时按结果集列动态造 `MetaClass`，支持 `<resultMap>` 列别名）。
+      `cacheStats` 新增 `xmlFiles`，`MetaDirectories` 新增 `customXmlRootDirectories / customXmlClasspathRoots`。
+- [x] 演示：`meta-data-custom/xml/report/student_report.xml`（join / group by / VO / count / selectOne，
+  全部用 `${criteria}` / `${criteria.orderBy}`）、`meta-data-custom/xml/meta_student.xml`（表级 select 示例）、
+  独立控制器 `MetaCustomDataController`（`GET /metadata/custom/statements?file=..`、
+  `POST /metadata/custom/query` 接收 JSON 条件树 `{file,id,mode,where,orderBy,page,size}`）、`CourseStat` VO；
+  原 `MetaDataController` 保持未改。新增 `MetaXmlQueryTest`（11 例）、`MetaXmlFileStoreTest`、
+  `MetaCustomDataControllerTest`（6 例），meta-jdbc 145 例与 using 42 例通过。
+
 ## 2026-12-22 自定义目录定名 meta-data-custom（与生成根同构）
 
 - [x] 使用方手写资产从旧 `spec/` 独立成与生成根 `meta-data` **同构**的只读根 `meta-data-custom`

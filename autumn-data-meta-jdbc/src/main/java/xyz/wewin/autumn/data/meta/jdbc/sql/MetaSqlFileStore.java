@@ -18,6 +18,7 @@ import java.util.logging.Logger;
 
 import xyz.wewin.autumn.data.common.dialect.DefaultDialect;
 import xyz.wewin.autumn.data.common.mapper.MapperDefinition.StatementDefinition;
+import xyz.wewin.autumn.data.common.mapper.MapperDefinition.StatementType;
 import xyz.wewin.autumn.data.common.mapper.MapperXmlParser;
 import xyz.wewin.autumn.data.meta.jdbc.MetaSqlException;
 import xyz.wewin.autumn.data.meta.jdbc.metadata.MetaTable;
@@ -88,6 +89,9 @@ public final class MetaSqlFileStore {
 	/** 使用方手写的自定义文件缓存。 */
 	private final MetaCache<String, SqlFile> customFiles;
 
+	/** XML 文件驱动的自定义查询缓存：按文件实际位置寻址，不挂表。 */
+	private final MetaCache<String, SqlFile> xmlFiles;
+
 	/** 结构指纹 → 七条默认语句（避免每次访问都重新解析生成模板）。 */
 	private final MetaCache<String, Map<String, SqlTemplate>> defaults;
 
@@ -125,6 +129,7 @@ public final class MetaSqlFileStore {
 		this.generateFiles = generateFiles;
 		this.autoFiles = MetaCaches.lru(maximumSize);
 		this.customFiles = MetaCaches.lru(maximumSize);
+		this.xmlFiles = MetaCaches.lru(maximumSize);
 		this.defaults = MetaCaches.lru(maximumSize);
 	}
 
@@ -188,6 +193,206 @@ public final class MetaSqlFileStore {
 		statements(namespace, table);
 		SqlFile cached = this.autoFiles.getIfPresent(key(namespace, table.name()));
 		return cached == null ? describeAuto(namespace, table.name()) : cached.location();
+	}
+
+	// ------------------------------------------------------------------
+	// XML 文件驱动的自定义查询：按「XML 文件路径 + 语句 id」寻址，不挂表
+	// ------------------------------------------------------------------
+
+	/**
+	 * 自定义查询 XML 文件里的全部语句（不挂表、不生成、不补默认）。
+	 *
+	 * <p>路径解析顺序（文件按<b>修改时间 + 长度</b>自动重读：改文件、先无后有、删掉再加回来都生效，不需要重启）：</p>
+	 * <ol>
+	 *   <li>{@code classpath:} 前缀：先按自定义链的 {@code classpath:{根}/xml/} 前缀找，再按自定义根写起的完整资源路径找；</li>
+	 *   <li>绝对路径，或相对工作目录已存在的文件路径：直接读那个文件；</li>
+	 *   <li>相对路径：依次在自定义链的 {@code {根}/xml/}、{@code {根}/} 下找，最后找 classpath 的 {@code {根}/xml/} 前缀。</li>
+	 * </ol>
+	 *
+	 * @param xmlPath XML 文件路径，必须以 {@code .xml} 结尾（或带 {@code classpath:} 前缀），不得含 {@code ..}
+	 * @throws MetaSqlException 路径非法或文件找不到（错误里列出找过的位置）
+	 */
+	public Map<String, SqlTemplate> customQueryStatements(String xmlPath) {
+		XmlTarget target = locateXml(xmlPath);
+		String key = target.location();
+		SqlFile cached = this.xmlFiles.getIfPresent(key);
+		if (cached != null && !cached.stale()) {
+			return cached.statements();
+		}
+		this.xmlFiles.invalidate(key);
+		SqlFile loaded = this.xmlFiles.get(key, ignored -> loadXmlFile(target));
+		return loaded == null ? Map.of() : loaded.statements();
+	}
+
+	/** 自定义查询 XML 文件里可调用的语句 id（只列 {@code <select>}，自动生成不是自定义查询的职责）。 */
+	public List<String> customQueryStatementIds(String xmlPath) {
+		List<String> ids = new ArrayList<>();
+		for (Map.Entry<String, SqlTemplate> entry : customQueryStatements(xmlPath).entrySet()) {
+			if (entry.getValue().type() == StatementType.SELECT) {
+				ids.add(entry.getKey());
+			}
+		}
+		return List.copyOf(ids);
+	}
+
+	/**
+	 * 取一条自定义查询语句。自定义 XML 只承载查询：{@code <select>} 的查询、count、group by、
+	 * 分页（计数自动包一层子查询）都走它；{@code <insert>}/{@code <update>}/{@code <delete>} 不放行，
+	 * 写操作由默认的 save / update / delete 负责。
+	 */
+	public SqlTemplate requireCustomQuery(String xmlPath, String statementId) {
+		Map<String, SqlTemplate> all = customQueryStatements(xmlPath);
+		String id = requireId(statementId);
+		SqlTemplate found = all.get(id);
+		if (found == null) {
+			throw new MetaSqlException("no statement '" + id + "' in XML file '" + xmlPath + "'; available: "
+					+ all.keySet());
+		}
+		if (found.type() != StatementType.SELECT) {
+			throw new MetaSqlException("statement '" + id + "' in XML file '" + xmlPath + "' is "
+					+ switch (found.type()) {
+						case INSERT -> "an <insert>";
+						case UPDATE -> "an <update>";
+						case DELETE -> "a <delete>";
+						case SELECT -> "a <select>";
+					} + "; custom XML queries only support <select> (query / count / group by / page), "
+					+ "writes use the default save / update / delete");
+		}
+		return found;
+	}
+
+	private XmlTarget locateXml(String xmlPath) {
+		String raw = xmlPath == null ? "" : xmlPath.trim();
+		if (raw.isEmpty()) {
+			throw new MetaSqlException("XML file path must not be blank");
+		}
+		List<String> searched = new ArrayList<>();
+		if (raw.regionMatches(true, 0, MetaDirectories.CLASSPATH_SCHEME, 0,
+				MetaDirectories.CLASSPATH_SCHEME.length())) {
+			String resource = raw.substring(MetaDirectories.CLASSPATH_SCHEME.length()).replace('\\', '/');
+			while (resource.startsWith("/")) {
+				resource = resource.substring(1);
+			}
+			checkXmlRelative(resource);
+			XmlTarget found = locateClasspathXml(resource, searched);
+			if (found != null) {
+				return found;
+			}
+			throw xmlNotFound(raw, searched);
+		}
+		Path direct = pathOrNull(raw);
+		if (direct != null && (direct.isAbsolute() || Files.isRegularFile(direct))) {
+			searched.add(direct.toString());
+			if (Files.isRegularFile(direct)) {
+				return new XmlTarget(direct.toString(), direct, null, direct, stamp(direct));
+			}
+			throw xmlNotFound(raw, searched);
+		}
+		String relative = raw.replace('\\', '/');
+		checkXmlRelative(relative);
+		for (Path root : this.directories.customXmlRootDirectories()) {
+			XmlTarget found = locateUnder(root, relative, searched);
+			if (found != null) {
+				return found;
+			}
+		}
+		for (Path root : this.directories.customReadDirectories()) {
+			XmlTarget found = locateUnder(root, relative, searched);
+			if (found != null) {
+				return found;
+			}
+		}
+		XmlTarget found = locateClasspathXml(relative, searched);
+		if (found != null) {
+			return found;
+		}
+		throw xmlNotFound(raw, searched);
+	}
+
+	private static XmlTarget locateUnder(Path root, String relative, List<String> searched) {
+		Path base = root.normalize();
+		Path candidate = base.resolve(relative).normalize();
+		if (!candidate.startsWith(base)) {
+			return null;
+		}
+		searched.add(candidate.toString());
+		if (!Files.isRegularFile(candidate)) {
+			return null;
+		}
+		return new XmlTarget(candidate.toString(), candidate, null, candidate, stamp(candidate));
+	}
+
+	private XmlTarget locateClasspathXml(String resource, List<String> searched) {
+		for (String prefix : this.directories.customXmlClasspathRoots()) {
+			XmlTarget target = classpathTarget(prefix + "/" + resource, searched);
+			if (target != null) {
+				return target;
+			}
+		}
+		// 允许从自定义根写起：classpath:meta-data-custom/xml/report/x.xml
+		for (String prefix : this.directories.customClasspathRoots()) {
+			if (resource.startsWith(prefix + "/")) {
+				XmlTarget target = classpathTarget(resource, searched);
+				if (target != null) {
+					return target;
+				}
+				break;
+			}
+		}
+		return null;
+	}
+
+	private XmlTarget classpathTarget(String resource, List<String> searched) {
+		String location = "classpath:" + resource;
+		searched.add(location);
+		URL url = this.classLoader.getResource(resource);
+		if (url == null) {
+			return null;
+		}
+		Path asFile = asFile(url);
+		return new XmlTarget(location, null, url, asFile, asFile == null ? -1L : stamp(asFile));
+	}
+
+	private SqlFile loadXmlFile(XmlTarget target) {
+		String content;
+		if (target.file() != null) {
+			content = readIfExists(target.file());
+		}
+		else {
+			content = read(target.url(), target.location().substring("classpath:".length()));
+		}
+		if (content == null) {
+			throw new MetaSqlException("XML file '" + target.location() + "' could not be read; it may have been removed");
+		}
+		Map<String, SqlTemplate> parsed = parse(withMapperRoot(content), target.location());
+		return new SqlFile(target.location(), parsed, target.stampPath(), target.stamp(), null);
+	}
+
+	private static void checkXmlRelative(String relative) {
+		if (!relative.toLowerCase(Locale.ROOT).endsWith(".xml")) {
+			throw new MetaSqlException("XML file path must end with .xml: '" + relative + "'");
+		}
+		for (String part : relative.split("/")) {
+			if ("..".equals(part)) {
+				throw new MetaSqlException("XML file path must not contain '..': '" + relative + "'");
+			}
+		}
+	}
+
+	private static Path pathOrNull(String raw) {
+		try {
+			return Path.of(raw);
+		}
+		catch (RuntimeException ex) {
+			return null;
+		}
+	}
+
+	private static MetaSqlException xmlNotFound(String raw, List<String> searched) {
+		return new MetaSqlException("XML file not found: '" + raw + "'; searched: " + searched
+				+ ". Put custom query XML under {custom root}/xml/ and pass the relative path"
+				+ " (e.g. 'report/student_report.xml' or 'classpath:report/student_report.xml'),"
+				+ " or pass an absolute file path");
 	}
 
 	// ------------------------------------------------------------------
@@ -323,9 +528,15 @@ public final class MetaSqlFileStore {
 				}
 			}
 		}
+		Path watch = source.stampPath();
+		if (source.content() == null) {
+			// 还没有这份自定义文件：拿第一个预期落点当哨兵，文件事后补进来时 stale() 能看到并重读。
+			List<Path> targets = customTargets(namespace, table);
+			watch = targets.isEmpty() ? null : targets.get(0);
+		}
 		Map<String, SqlTemplate> parsed = source.content() == null ? Map.of()
 				: parse(withMapperRoot(source.content()), source.location());
-		return new SqlFile(source.location(), parsed, source.stampPath(), source.stamp(), null);
+		return new SqlFile(source.location(), parsed, watch, source.stamp(), null);
 	}
 
 	private Map<String, SqlTemplate> defaults(MetaTable table) {
@@ -375,6 +586,7 @@ public final class MetaSqlFileStore {
 	public void refreshAll() {
 		this.autoFiles.invalidateAll();
 		this.customFiles.invalidateAll();
+		this.xmlFiles.invalidateAll();
 		this.defaults.invalidateAll();
 	}
 
@@ -385,6 +597,11 @@ public final class MetaSqlFileStore {
 	/** 已缓存的自定义文件数（诊断用）。 */
 	public long customSize() {
 		return this.customFiles.estimatedSize();
+	}
+
+	/** 已缓存的 XML 文件驱动查询文件数（诊断用）。 */
+	public long xmlFileSize() {
+		return this.xmlFiles.estimatedSize();
 	}
 
 	public int maximumSize() {
@@ -613,6 +830,10 @@ public final class MetaSqlFileStore {
 		boolean classpath() {
 			return this.location != null && this.location.startsWith("classpath:");
 		}
+	}
+
+	/** XML 文件驱动查询的定位结果：磁盘文件或 classpath 资源，另带判活用时间戳。 */
+	private record XmlTarget(String location, Path file, URL url, Path stampPath, long stamp) {
 	}
 
 	/** 一份文件解析后的结果；{@link #stale()} 决定下次访问要不要重读。 */

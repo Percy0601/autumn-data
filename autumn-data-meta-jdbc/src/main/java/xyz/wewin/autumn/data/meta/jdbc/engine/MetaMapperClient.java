@@ -357,7 +357,7 @@ public final class MetaMapperClient {
 	}
 
 	// ------------------------------------------------------------------
-	// 自定义语句：同一个语句库，按 id 执行
+	// 自定义语句：同一个语句库，按 id 执行（表驱动；XML 文件驱动见下方 xml* 方法 / MetaXmlMapper）
 	// ------------------------------------------------------------------
 
 	/** 抽取命名语句，只返回形状与实参、不执行。 */
@@ -482,6 +482,96 @@ public final class MetaMapperClient {
 		return this.statements.statementIds(this.namespace, this.registry.require(tableName));
 	}
 
+	// ------------------------------------------------------------------
+	// XML 文件驱动的自定义查询：按「XML 文件路径 + 语句 id」寻址，不挂表，只支持 <select>
+	// 对外门面是 MetaCustomMapper，与上面的表驱动 API 完全分开。
+	// 条件参数是 MetaCriteria（e.g. eq/like/in/notIn/between/and/or/not 分组 + 排序），
+	// 在 XML 里用 ${criteria} 接收 WHERE 条件、${criteria.orderBy} 接收排序
+	// ------------------------------------------------------------------
+
+	/** 只抽取不执行：按 XML 文件路径 + 语句 id 渲染，返回 SQL 文本与绑定值。 */
+	public MarkedSql xmlSqlFor(String xmlPath, String statementId, MetaCriteria criteria) {
+		SqlTemplate s = this.statements.requireCustomQuery(xmlPath, statementId);
+		return tidy(renderXml(xmlPath, s, criteria));
+	}
+
+	/** XML 自定义查询列表：语句无 resultType 时按结果集列动态造 MetaClass。 */
+	public List<MetaClass> xmlSelectList(String xmlPath, String statementId, MetaCriteria criteria) {
+		return queryXml(xmlPath, statementId, criteria, this.defaultListLimit);
+	}
+
+	/** XML 自定义查询限行列表（只跑一条 SELECT，不 count）。 */
+	public List<MetaClass> xmlSelectList(String xmlPath, String statementId, MetaCriteria criteria, long limit) {
+		return queryXml(xmlPath, statementId, criteria, limit);
+	}
+
+	/** XML 自定义查询类型化列表：resultType 为 MetaClass 全称或 Java VO 类全称。 */
+	public <T> List<T> xmlSelectList(String xmlPath, String statementId, MetaCriteria criteria, Class<T> type) {
+		if (type == null) {
+			throw new IllegalArgumentException("type must not be null");
+		}
+		return queryXml(xmlPath, statementId, criteria, this.defaultListLimit, type);
+	}
+
+	/** XML 自定义查询限行 + 类型化列表。 */
+	public <T> List<T> xmlSelectList(String xmlPath, String statementId, MetaCriteria criteria, long limit,
+			Class<T> type) {
+		if (type == null) {
+			throw new IllegalArgumentException("type must not be null");
+		}
+		return queryXml(xmlPath, statementId, criteria, limit, type);
+	}
+
+	/** XML 自定义查询单行（自动限 1 行）：没命中返回空。 */
+	public Optional<MetaClass> xmlSelectOne(String xmlPath, String statementId, MetaCriteria criteria) {
+		List<MetaClass> rows = queryXml(xmlPath, statementId, criteria, 1);
+		return rows.isEmpty() ? Optional.empty() : Optional.of(rows.get(0));
+	}
+
+	/** XML 自定义查询类型化单行。 */
+	public <T> Optional<T> xmlSelectOne(String xmlPath, String statementId, MetaCriteria criteria, Class<T> type) {
+		if (type == null) {
+			throw new IllegalArgumentException("type must not be null");
+		}
+		List<T> rows = queryXml(xmlPath, statementId, criteria, 1, type);
+		return rows.isEmpty() ? Optional.empty() : Optional.of(rows.get(0));
+	}
+
+	/** XML 自定义查询计数：语句返回单个数字（COUNT(*) / group by 计数等）。 */
+	public long xmlSelectCount(String xmlPath, String statementId, MetaCriteria criteria) {
+		return withConnection(() -> {
+			SqlTemplate s = this.statements.requireCustomQuery(xmlPath, statementId);
+			Bound sql = bindXml(tidy(renderXml(xmlPath, s, criteria)));
+			return this.jdbc.count(sql.plan(), sql.args());
+		});
+	}
+
+	/** XML 自定义查询分页：内容用语句本身，计数自动包一层 {@code SELECT COUNT(*) FROM (...)}。 */
+	public Page<MetaClass> xmlSelectPage(String xmlPath, String statementId, MetaCriteria criteria,
+			Pageable pageable) {
+		if (pageable == null) {
+			throw new IllegalArgumentException("pageable must not be null");
+		}
+		return selectPageXml(xmlPath, statementId, criteria, pageable);
+	}
+
+	/** XML 自定义查询类型化分页。 */
+	public <T> Page<T> xmlSelectPage(String xmlPath, String statementId, MetaCriteria criteria, Pageable pageable,
+			Class<T> type) {
+		if (pageable == null) {
+			throw new IllegalArgumentException("pageable must not be null");
+		}
+		if (type == null) {
+			throw new IllegalArgumentException("type must not be null");
+		}
+		return selectPageXml(xmlPath, statementId, criteria, pageable, type);
+	}
+
+	/** 该 XML 文件里可调用的查询语句 id（只列 {@code <select>}）。 */
+	public List<String> xmlStatementIds(String xmlPath) {
+		return this.statements.customQueryStatementIds(xmlPath);
+	}
+
 	/** 显式生成 / 更新该表的默认语句 XML 文件（{@code xml/} 下）并返回其位置。 */
 	public String ensureStatementFile(String tableName) {
 		return this.statements.ensure(this.namespace, this.registry.require(tableName));
@@ -566,6 +656,7 @@ public final class MetaMapperClient {
 		stats.put("entityLimit", this.entityRegistry.maximumSize());
 		stats.put("statementTables", this.statements.size());
 		stats.put("customTables", this.statements.customSize());
+		stats.put("xmlFiles", this.statements.xmlFileSize());
 		stats.put("statementLimit", this.statements.maximumSize());
 		stats.put("compiledShapes", this.plans.size());
 		stats.put("planLimit", this.plans.maximumSize());
@@ -605,6 +696,156 @@ public final class MetaMapperClient {
 			Bound sql = bind(table, tidy(render(table, s, params)));
 			return this.jdbc.query(sql.plan(), sql.args(), mapper(table, s, type), limit);
 		});
+	}
+
+	// ------------------------------------------------------------------
+	// XML 文件驱动的自定义查询执行路径：不挂表，按「文件路径 + 语句 id」取语句
+	// ------------------------------------------------------------------
+
+	private List<MetaClass> queryXml(String xmlPath, String statementId, MetaCriteria criteria, long limit) {
+		if (limit <= 0) {
+			throw new IllegalArgumentException("limit must be > 0");
+		}
+		return withConnection(() -> {
+			SqlTemplate s = this.statements.requireCustomQuery(xmlPath, statementId);
+			Bound sql = bindXml(tidy(renderXml(xmlPath, s, criteria)));
+			return this.jdbc.query(sql.plan(), sql.args(), mapperXml(xmlPath, s), limit);
+		});
+	}
+
+	private <T> List<T> queryXml(String xmlPath, String statementId, MetaCriteria criteria, long limit, Class<T> type) {
+		if (limit <= 0) {
+			throw new IllegalArgumentException("limit must be > 0");
+		}
+		return withConnection(() -> {
+			SqlTemplate s = this.statements.requireCustomQuery(xmlPath, statementId);
+			Bound sql = bindXml(tidy(renderXml(xmlPath, s, criteria)));
+			return this.jdbc.query(sql.plan(), sql.args(), mapperXml(xmlPath, s, type), limit);
+		});
+	}
+
+	private Page<MetaClass> selectPageXml(String xmlPath, String statementId, MetaCriteria criteria, Pageable pageable) {
+		return withConnection(() -> {
+			SqlTemplate statement = this.statements.requireCustomQuery(xmlPath, statementId);
+			MarkedSql select = tidy(renderXml(xmlPath, statement, criteria));
+			MetaSqlPlan selectPlan = this.plans.plan(select);
+			MetaSqlPlan countPlan = this.plans.plan(derivedCount(select));
+			List<MetaClass> content = this.jdbc.query(selectPlan, select.values().toArray(),
+					mapperXml(xmlPath, statement), pageable.limit(), pageable.offset());
+			long total = this.jdbc.count(countPlan, select.values().toArray());
+			return Page.of(content, pageable, total);
+		});
+	}
+
+	private <T> Page<T> selectPageXml(String xmlPath, String statementId, MetaCriteria criteria, Pageable pageable,
+			Class<T> type) {
+		return withConnection(() -> {
+			SqlTemplate statement = this.statements.requireCustomQuery(xmlPath, statementId);
+			MarkedSql select = tidy(renderXml(xmlPath, statement, criteria));
+			MetaSqlPlan selectPlan = this.plans.plan(select);
+			MetaSqlPlan countPlan = this.plans.plan(derivedCount(select));
+			List<T> content = this.jdbc.query(selectPlan, select.values().toArray(),
+					mapperXml(xmlPath, statement, type), pageable.limit(), pageable.offset());
+			long total = this.jdbc.count(countPlan, select.values().toArray());
+			return Page.of(content, pageable, total);
+		});
+	}
+
+	/** XML 自定义查询里 WHERE 条件的占位符：{@code ${criteria}}，展开为 {@code " AND (条件)"}（空条件展开为空串）。 */
+	private static final String XML_CRITERIA_VAR = "criteria";
+
+	/** XML 自定义查询里排序子句的占位符：{@code ${criteria.orderBy}}，展开为 {@code " ORDER BY 列 ASC"}（无排序展开为空串）。 */
+	private static final String XML_CRITERIA_ORDER_VAR = "criteria.orderBy";
+
+	/** 空片段：不含任何文本与绑定槽，占位符 ${criteria} / ${criteria.orderBy} 在无条件时展开为空串。 */
+	private static final MarkedSql EMPTY_FRAGMENT = new MarkedSql("", List.of(), List.of());
+
+	/**
+	 * XML 文件驱动查询的参数模型：只有 MetaCriteria 编译出的两段框架片段（{@code ${criteria}} 条件、
+	 * {@code ${criteria.orderBy}} 排序）与变更集。条件不挂表、不校验列元数据，列按自由 SQL 列引用
+	 * （{@code column} 或 {@code alias.column}）原样拼入，值全部进 {@code ?} 槽位。
+	 */
+	private Map<String, Object> modelXml(MetaCriteria criteria) {
+		Map<String, Object> model = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+		model.put(SqlTemplate.CHANGED_KEY, java.util.Set.of());
+		MarkedSql where = criteria == null ? EMPTY_FRAGMENT : criteria.freeWhereSql();
+		if (!where.sql().isEmpty()) {
+			// 带上前置 AND 并整体加括号：放进 <where> 时由 <where> 剥掉首部 AND；放在已有 WHERE 之后时正好接上
+			where = new MarkedSql(" AND (" + where.sql() + ")", where.refs(), where.values());
+		}
+		model.put(XML_CRITERIA_VAR, where);
+		String orderBy = criteria == null ? "" : criteria.freeOrderBy();
+		model.put(XML_CRITERIA_ORDER_VAR,
+				orderBy.isEmpty() ? EMPTY_FRAGMENT : new MarkedSql(" ORDER BY " + orderBy, List.of(), List.of()));
+		return model;
+	}
+
+	/**
+	 * 渲染 XML 自定义查询：先确认语句声明了必要的占位符（有条件的语句必须写 {@code ${criteria}}，
+	 * 带排序的必须写 {@code ${criteria.orderBy}}），避免条件/排序被静默丢掉。
+	 */
+	private MarkedSql renderXml(String xmlPath, SqlTemplate statement, MetaCriteria criteria) {
+		if (criteria != null && !criteria.isEmpty() && !statement.hasVariable(XML_CRITERIA_VAR)) {
+			throw new MetaSqlException("statement '" + statement.id() + "' in XML file '" + xmlPath
+					+ "' does not declare ${criteria}; add <where>${criteria}</where> to accept MetaCriteria conditions");
+		}
+		if (criteria != null && criteria.hasOrder() && !statement.hasVariable(XML_CRITERIA_ORDER_VAR)) {
+			throw new MetaSqlException("statement '" + statement.id() + "' in XML file '" + xmlPath
+					+ "' does not declare ${criteria.orderBy}; add ${criteria.orderBy} where the statement sorts");
+		}
+		return statement.render(modelXml(criteria));
+	}
+
+	private Bound bindXml(MarkedSql marked) {
+		return new Bound(this.plans.plan(marked), marked.values().toArray());
+	}
+
+	/**
+	 * 无表查询（XML 文件驱动）的行映射：
+	 * 语句带 {@code resultType} → 按 resultType 解析（MetaClass 定义 / Java 类，Java 类只能走类型化重载）；
+	 * 没写 resultType → 按结果集列动态造 {@link MetaClass}（列标签 → 属性名，声明了 resultMap 则只映射点名的列）。
+	 */
+	private RowMapper<MetaClass> mapperXml(String xmlPath, SqlTemplate statement) {
+		MetaResultTypeResolver.MetaResultShape shape = this.resultTypes.resolve(statement.resultType());
+		if (shape != null) {
+			if (!shape.isMetaClass()) {
+				throw new MetaSqlException("statement '" + statement.id() + "' in XML file '" + xmlPath
+						+ "' declares resultType '" + shape.name() + "' which resolves to Java class "
+						+ shape.javaClass().getName() + "; use selectList/selectOne/selectPage(..., "
+						+ shape.javaClass().getSimpleName() + ".class)");
+			}
+			return new MetaClassShapeRowMapper(shape.requireMetaClass(), statement.resultMappings());
+		}
+		return new MetaXmlRowMapper(statement.id(), statement.resultMappings());
+	}
+
+	/** 类型化行映射：规则同 {@link #mapperXml(String, SqlTemplate)}，解析结果必须与调用方声明的类型兼容。 */
+	private <T> RowMapper<T> mapperXml(String xmlPath, SqlTemplate statement, Class<T> type) {
+		MetaResultTypeResolver.MetaResultShape shape = this.resultTypes.resolve(statement.resultType());
+		if (shape == null) {
+			if (!type.isAssignableFrom(MetaClass.class)) {
+				throw new MetaSqlException("statement '" + statement.id() + "' in XML file '" + xmlPath
+						+ "' has no resultType; only MetaClass rows can be returned, not " + type.getName());
+			}
+			RowMapper<MetaClass> meta = new MetaXmlRowMapper(statement.id(), statement.resultMappings());
+			return (rs, rowNum) -> type.cast(meta.mapRow(rs, rowNum));
+		}
+		if (shape.isMetaClass()) {
+			if (!type.isAssignableFrom(MetaClass.class)) {
+				throw new MetaSqlException("statement '" + statement.id() + "' in XML file '" + xmlPath
+						+ "' resultType '" + shape.name() + "' resolves to a meta-class, not " + type.getName());
+			}
+			MetaClassShapeRowMapper meta = new MetaClassShapeRowMapper(shape.requireMetaClass(),
+					statement.resultMappings());
+			return (rs, rowNum) -> type.cast(meta.mapRow(rs, rowNum));
+		}
+		Class<?> javaClass = shape.requireJavaClass();
+		if (!type.isAssignableFrom(javaClass)) {
+			throw new MetaSqlException("statement '" + statement.id() + "' in XML file '" + xmlPath
+					+ "' resultType '" + shape.name() + "' resolves to " + javaClass.getName()
+					+ ", which is not assignable to " + type.getName());
+		}
+		return new JavaBeanRowMapper<>(javaClass.asSubclass(type), statement.resultMappings());
 	}
 
 	private Optional<MetaClass> findOne(MetaTable table, String statementId, MetaClass params, long limit) {

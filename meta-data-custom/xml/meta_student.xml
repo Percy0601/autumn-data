@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+    同一张表按「表级自定义语句」写：文件在 meta-data-custom/xml/meta_student.xml，
+    调用第一个参数传表名 meta_student，第二个参数传语句 id。
+    适合只查一张表、但默认 findList 的等值条件不够用的语句；
+    这里只演示查询（<if>/<where>/<foreach>），写操作仍走默认 save / update / delete。
+    调用：
+      MetaMapper.selectList("meta_student", "studentsByMinAmount", params)
+      MetaMapper.selectList("meta_student", "studentsByIds", params)
+    改完保存即生效（按文件修改时间 + 长度判活重读），不需要重启。
+-->
+<mapper namespace="meta_student">
+
+    <!-- 模糊 + 金额下限 + 排序：参数属性名与语句里的 #{名字} 一一对应 -->
+    <select id="studentsByMinAmount">
+        SELECT id, name, amount, qty, created_at
+        FROM meta_student
+        <where>
+            <if test="name != null">AND name LIKE CONCAT('%', #{name}, '%')</if>
+            <if test="minAmount != null">AND amount &gt;= #{minAmount}</if>
+        </where>
+        ORDER BY amount DESC, id
+    </select>
+
+    <!-- IN 条件（<foreach>）：按主键列表取多行 -->
+    <select id="studentsByIds">
+        SELECT id, name, amount, qty, created_at
+        FROM meta_student
+        WHERE id IN
+        <foreach collection="ids" item="one" open="(" separator="," close=")">#{one}</foreach>
+        ORDER BY id
+    </select>
+
+</mapper>

@@ -208,6 +208,11 @@ public final class MetaCriteria {
 		return this.items.isEmpty();
 	}
 
+	/** 是否带了显式排序（{@link #orderByAsc}/{@link #orderByDesc}/{@link #orderBy}）。 */
+	public boolean hasOrder() {
+		return !this.orders.isEmpty();
+	}
+
 	// ------------------------------------------------------------------
 	// 编译成 SQL + 绑定槽
 	// ------------------------------------------------------------------
@@ -231,7 +236,7 @@ public final class MetaCriteria {
 		List<String> refs = new ArrayList<>();
 		List<Object> values = new ArrayList<>();
 		StringBuilder where = new StringBuilder();
-		renderItems(this, table, dialect, where, refs, values);
+		renderItems(this, tableResolver(table, dialect), where, refs, values);
 		String logic = logicPredicate(table, dialect);
 		if (!where.isEmpty() || logic != null) {
 			sql.append(" WHERE ");
@@ -265,8 +270,34 @@ public final class MetaCriteria {
 		StringBuilder sql = new StringBuilder();
 		List<String> refs = new ArrayList<>();
 		List<Object> values = new ArrayList<>();
-		renderItems(this, table, dialect, sql, refs, values);
+		renderItems(this, tableResolver(table, dialect), sql, refs, values);
 		return new MarkedSql(sql.toString(), refs, values);
+	}
+
+	/**
+	 * 不挂表（自定义 XML 查询）的 WHERE 片段：列按自由 SQL 列引用（{@code column} 或
+	 * {@code alias.column}）原样拼入，不查表元数据、不加引号、不追加逻辑删除过滤；
+	 * 值仍全部进 {@code ?} 槽位，与表驱动的条件构造器共用同一套运算符与分组语义。
+	 */
+	public MarkedSql freeWhereSql() {
+		StringBuilder sql = new StringBuilder();
+		List<String> refs = new ArrayList<>();
+		List<Object> values = new ArrayList<>();
+		renderItems(this, MetaCriteria::freeColumn, sql, refs, values);
+		return new MarkedSql(sql.toString(), refs, values);
+	}
+
+	/**
+	 * 不挂表的 ORDER BY 片段（不含 {@code ORDER BY} 关键字，只输出显式排序；没有显式排序时为空串）。
+	 * 列同样按自由 SQL 列引用校验，与 {@link #freeWhereSql()} 使用同一套标识符白名单。
+	 */
+	public String freeOrderBy() {
+		StringBuilder out = new StringBuilder();
+		for (Order order : this.orders) {
+			ColumnRef column = freeColumn(order.column());
+			appendOrder(out, column.sql(), order.ascending());
+		}
+		return out.toString();
 	}
 
 	/**
@@ -282,14 +313,60 @@ public final class MetaCriteria {
 			}
 			return out.toString();
 		}
+		ColumnResolver resolver = tableResolver(table, dialect);
 		for (Order order : this.orders) {
-			MetaProperty column = table.findColumn(order.column());
-			if (column == null) {
-				throw unknownColumn(table, order.column());
-			}
-			appendOrder(out, dialect.quoteIdentifier(column.getName()), order.ascending());
+			ColumnRef column = resolver.resolve(order.column());
+			appendOrder(out, column.sql(), order.ascending());
 		}
 		return out.toString();
+	}
+
+	/** 表驱动：列必须能在 {@link MetaTable} 找到，SQL 里拼按方言加引号的规范列名。 */
+	private static ColumnResolver tableResolver(MetaTable table, Dialect dialect) {
+		return column -> {
+			MetaProperty property = table.findColumn(column);
+			if (property == null) {
+				throw unknownColumn(table, column);
+			}
+			return new ColumnRef(dialect.quoteIdentifier(property.getName()), property.getName());
+		};
+	}
+
+	/** 不挂表：列按自由 SQL 列引用校验后原样拼入（{@code column} 或 {@code alias.column}，可多级限定）。 */
+	private static ColumnRef freeColumn(String column) {
+		String name = column == null ? "" : column.trim();
+		if (!isColumnReference(name)) {
+			throw new IllegalArgumentException("invalid SQL column reference '" + column
+					+ "' for custom XML query; expected 'column' or 'alias.column'");
+		}
+		return new ColumnRef(name, name);
+	}
+
+	private static boolean isColumnReference(String name) {
+		if (name.isEmpty()) {
+			return false;
+		}
+		int partStart = 0;
+		for (int i = 0; i < name.length(); i++) {
+			char c = name.charAt(i);
+			if (c == '.') {
+				if (i == partStart) {
+					return false;
+				}
+				partStart = i + 1;
+				continue;
+			}
+			boolean letter = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z');
+			boolean digit = c >= '0' && c <= '9';
+			if (letter || c == '_' || (c == '$' && i > partStart)) {
+				continue;
+			}
+			if (digit && i > partStart) {
+				continue;
+			}
+			return false;
+		}
+		return partStart < name.length();
 	}
 
 	// ------------------------------------------------------------------
@@ -375,7 +452,7 @@ public final class MetaCriteria {
 		}
 	}
 
-	private static void renderItems(MetaCriteria group, MetaTable table, Dialect dialect, StringBuilder sql,
+	private static void renderItems(MetaCriteria group, ColumnResolver resolver, StringBuilder sql,
 			List<String> refs, List<Object> values) {
 		boolean first = true;
 		for (Item item : group.items) {
@@ -388,23 +465,20 @@ public final class MetaCriteria {
 			}
 			if (item.condition() instanceof MetaCriteria nested) {
 				sql.append('(');
-				renderItems(nested, table, dialect, sql, refs, values);
+				renderItems(nested, resolver, sql, refs, values);
 				sql.append(')');
 			}
 			else {
-				renderLeaf((Leaf) item.condition(), table, dialect, sql, refs, values);
+				renderLeaf((Leaf) item.condition(), resolver, sql, refs, values);
 			}
 		}
 	}
 
-	private static void renderLeaf(Leaf leaf, MetaTable table, Dialect dialect, StringBuilder sql,
-			List<String> refs, List<Object> values) {
-		MetaProperty column = table.findColumn(leaf.column());
-		if (column == null) {
-			throw unknownColumn(table, leaf.column());
-		}
-		String name = column.getName();
-		String quoted = dialect.quoteIdentifier(name);
+	private static void renderLeaf(Leaf leaf, ColumnResolver resolver, StringBuilder sql, List<String> refs,
+			List<Object> values) {
+		ColumnRef column = resolver.resolve(leaf.column());
+		String name = column.refName();
+		String quoted = column.sql();
 		switch (leaf.op()) {
 			case EQ, NE, GT, GE, LT, LE -> {
 				String operator = switch (leaf.op()) {
@@ -455,6 +529,15 @@ public final class MetaCriteria {
 			case IS_NULL -> sql.append(quoted).append(" IS NULL");
 			case IS_NOT_NULL -> sql.append(quoted).append(" IS NOT NULL");
 		}
+	}
+
+	/** 一列的拼装结果：{@code sql} 是拼进 SQL 的标识符文本，{@code refName} 是该列绑定槽的引用名。 */
+	private record ColumnRef(String sql, String refName) {
+	}
+
+	@FunctionalInterface
+	private interface ColumnResolver {
+		ColumnRef resolve(String column);
 	}
 
 	private static void appendOrder(StringBuilder out, String quotedColumn, boolean ascending) {
