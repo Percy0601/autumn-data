@@ -11,12 +11,6 @@
 	<name>autumn-data-jdbc-spring-boot-starter</name>
 	<description>autumn-data-jdbc 的 Spring Boot 集成层：自动配置 Dialect、对接 DataSource。仿 MyBatis 分层——核心零 Spring，Spring 依赖集中在本模块。</description>
 
-	<properties>
-		<project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-		<project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
-		<java.version>25</java.version>
-	</properties>
-
 	<dependencies>
 		<!-- 被集成的核心库（零 Spring） -->
 		<dependency>

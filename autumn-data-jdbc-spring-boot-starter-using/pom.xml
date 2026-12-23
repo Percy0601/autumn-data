@@ -12,15 +12,11 @@
 	<description>使用方示例模块：只依赖 autumn-data-jdbc-spring-boot-starter，验证「约定大于配置」的开箱体验（H2 内存库集成测试）。不参与发布。</description>
 
 	<properties>
-		<project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-		<project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
-		<java.version>25</java.version>
 		<!-- 示例模块不发布到仓库 -->
 		<maven.install.skip>true</maven.install.skip>
 		<maven.deploy.skip>true</maven.deploy.skip>
 
-		<!-- GraalVM Native Image（仅 -Pnative 生效） -->
-		<native-maven-plugin.version>1.1.20</native-maven-plugin.version>
+		<!-- GraalVM Native Image（仅 -Pnative 生效）；插件版本由根 POM 的 native-build-tools-plugin.version 维护 -->
 		<native.image.name>autumn-data-using</native.image.name>
 	</properties>
 
@@ -176,7 +172,6 @@
 					<plugin>
 						<groupId>org.graalvm.buildtools</groupId>
 						<artifactId>native-maven-plugin</artifactId>
-						<version>${native-maven-plugin.version}</version>
 						<extensions>true</extensions>
 						<configuration>
 							<imageName>${native.image.name}</imageName>

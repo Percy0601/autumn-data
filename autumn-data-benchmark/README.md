@@ -1,6 +1,6 @@
 # autumn-data-benchmark
 
-`autumn-data-meta-jdbc`（元数据驱动的 JDBC 框架）与 MyBatis 3.5.19 的对照基准。
+`autumn-data-meta-jdbc`（元数据驱动的 JDBC 框架）与 MyBatis 的对照基准（当前 pom 为 3.6.0，见下方环境表中的历史实测版本说明）。
 
 > **历史数据说明**：下面的结果测于实体还有 CODE / GENERIC 两档的旧版本。现在动态层统一为通用
 > `MetaClass`，不再有运行期代码生成；基准脚本里的 `meta-code` / `meta-generic` 标签只作兼容保留，
@@ -51,7 +51,7 @@
 | --- | --- |
 | CPU | 12th Gen Intel Core i7-12650H（6 P-core + 4 E-core，混合架构） |
 | JDK | GraalVM 25.0.4.1.1（HotSpot 模式，非 native image） |
-| MyBatis | 3.5.19 |
+| MyBatis | 3.5.19（历史实测版本；pom 已升至 3.6.0，下方数字需在新版本上重测才可引用） |
 | H2 | 2.4.240（内存库） |
 | 连接池 | HikariCP 7.0.2（maximumPoolSize 8） |
 | JMH | 1.37，`-wi 5 -i 8 -w 1s -r 1s -f 2`（2 fork × 8 次 1 秒迭代），`AverageTime` |

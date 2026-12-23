@@ -11,12 +11,6 @@
 	<name>autumn-data-meta-jdbc</name>
 	<description>轻量动态 SQL 引擎：Mapper XML 复用 autumn-data-common 的方言（动态 SQL 运行期解释执行）；MetaMapper 返回的 MetaClass 是按表结构构造的通用元类，列上带 Java / JDBC 类型、主键与自增信息，逐行映射零反射、零运行期代码生成。方言复用 autumn-data-common，执行层复用 autumn-data-jdbc。</description>
 
-	<properties>
-		<project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-		<project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
-		<java.version>25</java.version>
-	</properties>
-
 	<dependencies>
 		<!-- 方言抽象（Dialect / DialectResolver / 各库实现）：公共 JDBC 底座 -->
 		<dependency>

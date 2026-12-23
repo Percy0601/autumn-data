@@ -3,6 +3,21 @@
 本文收录 README 精简前的开发进度清单（迁移于 2026-11-23），保留当时的实现细节与技术取舍。
 当前能力以 [README.md](../README.md) 与 [docs/meta-dynamic-crud.md](meta-dynamic-crud.md) 为准。
 
+## 2026-12-23 依赖版本统一到根 POM 并升级
+
+- [x] 版本唯一维护点收敛到根 `pom.xml` 的 `<properties>`：一组覆盖 `spring-boot-dependencies` BOM 同名属性
+      （`jakarta-persistence` / `json-path` / `h2` / `hikaricp` / `slf4j` / `junit-jupiter` / `mockito` /
+      `assertj` / `native-build-tools-plugin`），一组是 BOM 不管的 `mybatis` / `jmh`，由根 `dependencyManagement` 引用。
+      子模块一律不写依赖 `<version>`，重复的编码 / `java.version` 属性也全部删掉（继承根 POM）。
+      `<parent><version>` 因 Maven 限制保留字面量 4.2.1。
+- [x] 升级：Spring Boot 父 POM 4.2.0 → 4.2.1（Spring Framework 7.1.1 / Tomcat 11.0.30 / H2 2.5.252 /
+      HikariCP 7.1.0 / slf4j 2.0.20 / JUnit 6.1.3 / Mockito 5.24.0 / AssertJ 3.27.7）、
+      MyBatis 3.5.19 → 3.6.0、native-maven-plugin 1.1.20 → 1.1.21（由 BOM 插件管理提供）、
+      slf4j-nop 2.0.17 → 2.0.20。json-path 3.0.0 与 JMH 1.37 已是 Central 最新稳定版，保持不动；
+      jakarta-persistence 3.2.0 亦为稳定线最新（4.0.0-M8 仍是里程碑版，不升）。
+- [x] 验证：`mvn -B clean test` 全 8 模块 BUILD SUCCESS，354 个用例全绿；`dependency:tree` 复核实际解析版本；
+      `help:effective-pom` 确认 native 插件 1.1.21；JMH `BenchmarkList` 由注解处理器正常生成。
+
 ## 2026-12-22 自定义查询补齐 XML 文件驱动（不挂表，只支持查询）
 
 - [x] 新增独立门面 `MetaCustomMapper`：「XML 文件路径 + 语句 id」驱动的自定义查询，不挂在任何表下，

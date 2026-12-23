@@ -11,12 +11,6 @@
 	<name>autumn-data-jdbc</name>
 	<description>零反射 JDBC 仓储：Spring Data 注解风格 + 编译期处理（参考 Micronaut Data）。核心只依赖 java.sql/javax.sql 与 common；Spring Boot 集成见 autumn-data-jdbc-spring-boot-starter。</description>
 
-	<properties>
-		<project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-		<project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
-		<java.version>25</java.version>
-	</properties>
-
 	<dependencies>
 		<!-- 方言抽象（Dialect / DialectResolver / 各库实现）：公共 JDBC 底座 -->
 		<dependency>

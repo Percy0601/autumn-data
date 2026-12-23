@@ -159,7 +159,7 @@ curl http://localhost:8080/metadata/rows/1
 
 ## 技术栈
 
-- Java 25，Spring Boot 4.2.0 父 POM（仅 BOM / 构建约定）
+- Java 25，Spring Boot 4.2.1 父 POM（仅 BOM / 构建约定）；所有依赖版本统一在最外层 `pom.xml` 的 `<properties>` 维护，子模块不写依赖版本
 - HikariCP 由 starter / 使用方提供，核心 JDBC 模块只依赖 `javax.sql.DataSource`
 - MyBatis 式 XML 方言由 `autumn-data-common` 解析成同一棵 AST：静态实体编译期生成 Java，动态表运行期解释
 - MySQL / MariaDB / TiDB / OceanBase、PostgreSQL、H2 / Default 方言：标识符引号、参数化分页、逻辑删除字面量按方言生成；真实驱动行为当前仍靠 H2 兼容模式与元数据 mock 验证

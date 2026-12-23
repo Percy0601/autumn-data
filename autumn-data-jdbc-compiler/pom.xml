@@ -12,9 +12,6 @@
 	<description>JSR-269 注解处理器：编译期为 @AutumnRepository 接口生成实现类。仅编译期使用（provided / annotationProcessorPaths），运行时不依赖。</description>
 
 	<properties>
-		<project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-		<project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
-		<java.version>25</java.version>
 		<!--
 			不发布到远端仓库，但必须装进本地仓库：示例模块的 annotationProcessorPaths 是按
 			GAV 解析的，单模块构建（mvn spring-boot:run -pl ...-using / IDE 从仓库取依赖）拿不到
