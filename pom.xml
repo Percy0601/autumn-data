@@ -5,7 +5,7 @@
 
 	<groupId>xyz.we-win.autumn</groupId>
 	<artifactId>autumn-data</artifactId>
-	<version>0.1.0-RELEASE</version>
+	<version>1.0.0-RELEASE</version>
 	<packaging>pom</packaging>
 	<name>autumn-data</name>
 	<description>Autumn 数据访问层：零反射 JDBC 仓储（编译期处理）+ 动态表 Mapper XML 引擎（运行期解释）</description>
@@ -31,7 +31,7 @@
 		<connection>scm:git:git://github.com/Percy0601/autumn-data.git</connection>
 		<developerConnection>scm:git:ssh://github.com/Percy0601/autumn-data.git</developerConnection>
 		<url>https://github.com/Percy0601/autumn-data</url>
-		<tag>v0.1.0-RELEASE</tag>
+		<tag>v1.0.0-RELEASE</tag>
 	</scm>
 
 	<!-- 发布目标：Sonatype Central Portal（central.sonatype.com）。

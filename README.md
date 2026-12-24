@@ -18,7 +18,7 @@ Autumn 数据访问层：**编译期静态仓储**（`autumn-data-jdbc`）+ **�
 
 ## 快速开始
 
-**0.1.0-RELEASE 已发布至 Maven Central**（`xyz.we-win.autumn`），要求 JDK 25+。
+**1.0.0-RELEASE 已发布至 Maven Central**（`xyz.we-win.autumn`），要求 JDK 25+。
 
 使用方只引 starter，配 `spring.datasource.*` 即可。推荐先 import 一次 BOM，各模块都不用再写版本号：
 
@@ -28,7 +28,7 @@ Autumn 数据访问层：**编译期静态仓储**（`autumn-data-jdbc`）+ **�
         <dependency>
             <groupId>xyz.we-win.autumn</groupId>
             <artifactId>autumn-data-bom</artifactId>
-            <version>0.1.0-RELEASE</version>
+            <version>1.0.0-RELEASE</version>
             <type>pom</type>
             <scope>import</scope>
         </dependency>
