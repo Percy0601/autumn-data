@@ -2,10 +2,19 @@
 -- 学生选课系统示例数据（一次性执行）
 --
 -- 前提：刚建完表（student-course-schema.sql），自增主键从 1 开始；
---       重复执行会撞唯一键，只在首次初始化时跑。
--- 关联用固定主键写死：院系 1~2、教师 1~3、课程 1~4、教学班 1~4，
--- 选课记录挂到已有的 meta_student 1（张三）/ 2（李四）上。
+--       学生段按主键覆盖可重复执行，其余（院系 / 教师 / 课程 / 教学班 / 选课）会撞唯一键，只在首次初始化时跑。
+-- 关联用固定主键写死：学生 1（张三）/ 2（李四）、院系 1~2、教师 1~3、课程 1~4、教学班 1~4，
+-- 选课记录挂在学生 1 / 2 上。
 -- ============================================================
+
+-- 学生段按主键覆盖（幂等）：库里若已初始化过这两条学生，补选课数据时不会主键冲突
+INSERT INTO meta_student (id, name, amount, qty, created_at) VALUES
+(1, '张三', 88.50, 3, CURRENT_TIMESTAMP)
+ON DUPLICATE KEY UPDATE name = '张三', amount = 88.50, qty = 3;
+
+INSERT INTO meta_student (id, name, amount, qty, created_at) VALUES
+(2, '李四', 92.00, 4, CURRENT_TIMESTAMP)
+ON DUPLICATE KEY UPDATE name = '李四', amount = 92.00, qty = 4;
 
 INSERT INTO meta_department (id, dept_no, dept_name, dean, phone) VALUES
 (1, 'D01', '计算机学院', '王建国', '010-62780001'),

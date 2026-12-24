@@ -72,13 +72,13 @@ psql -h 127.0.0.1 -U postgres -d autumn_data -f db/schema-postgresql.sql
 
 ## 学生选课示例（using 模块）
 
-同一个 `autumn_data` 库里另有一组以 `meta_` 前缀的学生选课表（院系 — 教师 — 课程 — 开课 — 选课），
-建在 using 模块自带的 `meta_student` 旁边。脚本不放在本目录：
+同一个 `autumn_data` 库里另有一组以 `meta_` 前缀的学生选课表（学生 — 院系 — 教师 — 课程 — 开课 — 选课），
+其中 `meta_student` 也是 `MetaDataController.findById` 类型化 getter 的演示表。脚本不放在本目录：
 
 | 文件 | 说明 |
 | --- | --- |
-| [`student-course-schema.sql`](../autumn-data-jdbc-spring-boot-starter-using/src/main/resources/db/student-course-schema.sql) | 五张表的 DDL，幂等，重复执行安全 |
-| [`student-course-data.sql`](../autumn-data-jdbc-spring-boot-starter-using/src/main/resources/db/student-course-data.sql) | 一次性示例数据 |
+| [`student-course-schema.sql`](../autumn-data-jdbc-spring-boot-starter-using/src/main/resources/db/student-course-schema.sql) | 六张表的 DDL（`meta_student` + 五张选课表），幂等，重复执行安全 |
+| [`student-course-data.sql`](../autumn-data-jdbc-spring-boot-starter-using/src/main/resources/db/student-course-data.sql) | 一次性示例数据（学生 张三 / 李四 + 院系 / 教师 / 课程 / 教学班 / 选课） |
 
 ```bat
 java -cp "D:\opt\h2\bin\h2-2.5.252.jar" org.h2.tools.RunScript ^

@@ -2,7 +2,8 @@
 -- using 示例库 · 学生选课系统 DDL
 -- 目标：H2（MODE=MySQL）/ MySQL 8
 --
--- 现有 meta_student 是学生主表（id/name/amount/qty/created_at），本脚本在它旁边补五张表：
+-- 一共六张表：学生主表 meta_student（id/name/amount/qty/created_at，同时是
+-- MetaDataController.findById 类型化 getter 的演示表）＋ 下面五张选课表：
 --   meta_department       院系
 --   meta_teacher          教师
 --   meta_course           课程
@@ -25,6 +26,15 @@
 --     -user sa -password "" -script "autumn-data-jdbc-spring-boot-starter-using\src\main\resources\db\student-course-schema.sql"
 -- 示例数据（可选、只跑一次）：同目录 student-course-data.sql
 -- ============================================================
+
+CREATE TABLE IF NOT EXISTS meta_student (
+    id         BIGINT        NOT NULL AUTO_INCREMENT COMMENT '主键',
+    name       VARCHAR(64)   NOT NULL COMMENT '学生姓名',
+    amount     DECIMAL(12, 2) COMMENT '金额（演示各类型化 getter 用）',
+    qty        INT           COMMENT '数量（演示各类型化 getter 用）',
+    created_at TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+    PRIMARY KEY (id)
+) COMMENT '学生（选课主表）';
 
 CREATE TABLE IF NOT EXISTS meta_department (
     id          BIGINT      NOT NULL AUTO_INCREMENT COMMENT '主键',
