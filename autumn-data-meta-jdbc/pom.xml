@@ -3,9 +3,9 @@
 	xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
 	<modelVersion>4.0.0</modelVersion>
 	<parent>
-		<groupId>xyz.wewin.autumn</groupId>
+		<groupId>xyz.we-win.autumn</groupId>
 		<artifactId>autumn-data</artifactId>
-		<version>0.0.1-SNAPSHOT</version>
+		<version>0.1.0-RELEASE</version>
 	</parent>
 	<artifactId>autumn-data-meta-jdbc</artifactId>
 	<name>autumn-data-meta-jdbc</name>
@@ -14,12 +14,12 @@
 	<dependencies>
 		<!-- 方言抽象（Dialect / DialectResolver / 各库实现）：公共 JDBC 底座 -->
 		<dependency>
-			<groupId>xyz.wewin.autumn</groupId>
+			<groupId>xyz.we-win.autumn</groupId>
 			<artifactId>autumn-data-common</artifactId>
 		</dependency>
 		<!-- 执行层：AutumnJdbc / ConnectionSource / RowMapper -->
 		<dependency>
-			<groupId>xyz.wewin.autumn</groupId>
+			<groupId>xyz.we-win.autumn</groupId>
 			<artifactId>autumn-data-jdbc</artifactId>
 		</dependency>
 		<!-- 运行期实体类源码直接由 Java 代码拼装，无模板引擎依赖 -->

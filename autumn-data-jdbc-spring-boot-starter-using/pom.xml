@@ -3,9 +3,9 @@
 	xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
 	<modelVersion>4.0.0</modelVersion>
 	<parent>
-		<groupId>xyz.wewin.autumn</groupId>
+		<groupId>xyz.we-win.autumn</groupId>
 		<artifactId>autumn-data</artifactId>
-		<version>0.0.1-SNAPSHOT</version>
+		<version>0.1.0-RELEASE</version>
 	</parent>
 	<artifactId>autumn-data-jdbc-spring-boot-starter-using</artifactId>
 	<name>autumn-data-jdbc-spring-boot-starter-using</name>
@@ -23,7 +23,7 @@
 	<dependencies>
 		<!-- 使用方唯一入口：约定大于配置，只引这一个 starter -->
 		<dependency>
-			<groupId>xyz.wewin.autumn</groupId>
+			<groupId>xyz.we-win.autumn</groupId>
 			<artifactId>autumn-data-jdbc-spring-boot-starter</artifactId>
 		</dependency>
 		<!-- Web 演示：RestController / 内嵌 Tomcat / Jackson -->
@@ -60,6 +60,21 @@
 		</dependency>
 	</dependencies>
 
+	<build>
+		<plugins>
+			<!-- 使用方示例，不随主工程发布。central-publishing-maven-plugin 不识别 maven.deploy.skip，
+			     必须显式 skipPublishing，否则 deploy 阶段会把它一起推到 Central。 -->
+			<plugin>
+				<groupId>org.sonatype.central</groupId>
+				<artifactId>central-publishing-maven-plugin</artifactId>
+				<extensions>true</extensions>
+				<configuration>
+					<skipPublishing>true</skipPublishing>
+				</configuration>
+			</plugin>
+		</plugins>
+	</build>
+
 	<!--
 		GraalVM Native Image：只有显式加 -Pnative 才生效，常规 package / test / spring-boot:run 完全不受影响。
 
@@ -89,7 +104,7 @@
 						<groupId>org.springframework.boot</groupId>
 						<artifactId>spring-boot-maven-plugin</artifactId>
 						<configuration>
-							<mainClass>xyz.wewin.autumn.data.using.UsingApplication</mainClass>
+							<mainClass>xyz.we-win.autumn.data.using.UsingApplication</mainClass>
 						</configuration>
 						<executions>
 							<execution>
@@ -175,7 +190,7 @@
 						<extensions>true</extensions>
 						<configuration>
 							<imageName>${native.image.name}</imageName>
-							<mainClass>xyz.wewin.autumn.data.using.UsingApplication</mainClass>
+							<mainClass>xyz.we-win.autumn.data.using.UsingApplication</mainClass>
 							<classesDirectory>${project.build.directory}/native/classpath</classesDirectory>
 							<metadataRepository>
 								<enabled>true</enabled>

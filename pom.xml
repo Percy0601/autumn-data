@@ -3,12 +3,49 @@
 	xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
 	<modelVersion>4.0.0</modelVersion>
 
-	<groupId>xyz.wewin.autumn</groupId>
+	<groupId>xyz.we-win.autumn</groupId>
 	<artifactId>autumn-data</artifactId>
-	<version>0.0.1-SNAPSHOT</version>
+	<version>0.1.0-RELEASE</version>
 	<packaging>pom</packaging>
 	<name>autumn-data</name>
 	<description>Autumn 数据访问层：零反射 JDBC 仓储（编译期处理）+ 动态表 Mapper XML 引擎（运行期解释）</description>
+	<url>https://github.com/Percy0601/autumn-data</url>
+
+	<licenses>
+		<license>
+			<name>Apache License, Version 2.0</name>
+			<url>https://www.apache.org/licenses/LICENSE-2.0.txt</url>
+			<distribution>repo</distribution>
+		</license>
+	</licenses>
+
+	<developers>
+		<developer>
+			<id>percy0601</id>
+			<name>Percy Zhao</name>
+			<email>745356640@qq.com</email>
+		</developer>
+	</developers>
+
+	<scm>
+		<connection>scm:git:git://github.com/Percy0601/autumn-data.git</connection>
+		<developerConnection>scm:git:ssh://github.com/Percy0601/autumn-data.git</developerConnection>
+		<url>https://github.com/Percy0601/autumn-data</url>
+		<tag>v0.1.0-RELEASE</tag>
+	</scm>
+
+	<!-- 发布目标：Sonatype Central Portal（central.sonatype.com）。
+	     认证只读 settings.xml 里 <server id="central"> 的 user token。 -->
+	<distributionManagement>
+		<repository>
+			<id>central</id>
+			<url>https://central.sonatype.com/repository/maven-releases/</url>
+		</repository>
+		<snapshotRepository>
+			<id>central</id>
+			<url>https://central.sonatype.com/repository/maven-snapshots/</url>
+		</snapshotRepository>
+	</distributionManagement>
 
 	<!--
 		兼容 Maven 4.x：本项目沿用 POM Model 4.0.0（Maven 3 / 4 通用），
@@ -25,6 +62,8 @@
 	</parent>
 
 	<modules>
+		<!-- BOM 只提供 dependencyManagement，先于各库构建，方便使用方一次对齐全部版本 -->
+		<module>autumn-data-bom</module>
 		<module>autumn-data-common</module>
 		<module>autumn-data-jdbc</module>
 		<module>autumn-data-jdbc-compiler</module>
@@ -40,6 +79,12 @@
 		<java.version>25</java.version>
 		<maven.compiler.source>25</maven.compiler.source>
 		<maven.compiler.target>25</maven.compiler.target>
+		<!--
+			JDK 23 起 javac 默认 -proc:none，classpath 上发现的注解处理器不会执行。
+			starter 自带 autumn-data-jdbc-compiler（与 autumn-service-framework 的做法一致），
+			使用方只需这一行就能让 @AutumnRepository 的代码生成生效，不用再配 annotationProcessorPaths。
+		-->
+		<maven.compiler.proc>full</maven.compiler.proc>
 
 		<!-- ============ 依赖版本唯一维护点 ============
 			各子模块一律不写依赖 <version>；上方 <parent> 的 4.2.1 因 Maven 限制只能字面量。
@@ -72,27 +117,27 @@
 		<dependencies>
 			<!-- 内部模块 -->
 			<dependency>
-				<groupId>xyz.wewin.autumn</groupId>
+				<groupId>xyz.we-win.autumn</groupId>
 				<artifactId>autumn-data-common</artifactId>
 				<version>${project.version}</version>
 			</dependency>
 			<dependency>
-				<groupId>xyz.wewin.autumn</groupId>
+				<groupId>xyz.we-win.autumn</groupId>
 				<artifactId>autumn-data-jdbc</artifactId>
 				<version>${project.version}</version>
 			</dependency>
 			<dependency>
-				<groupId>xyz.wewin.autumn</groupId>
+				<groupId>xyz.we-win.autumn</groupId>
 				<artifactId>autumn-data-jdbc-compiler</artifactId>
 				<version>${project.version}</version>
 			</dependency>
 			<dependency>
-				<groupId>xyz.wewin.autumn</groupId>
+				<groupId>xyz.we-win.autumn</groupId>
 				<artifactId>autumn-data-jdbc-spring-boot-starter</artifactId>
 				<version>${project.version}</version>
 			</dependency>
 			<dependency>
-				<groupId>xyz.wewin.autumn</groupId>
+				<groupId>xyz.we-win.autumn</groupId>
 				<artifactId>autumn-data-meta-jdbc</artifactId>
 				<version>${project.version}</version>
 			</dependency>
@@ -114,5 +159,91 @@
 			</dependency>
 		</dependencies>
 	</dependencyManagement>
+
+	<build>
+		<plugins>
+			<!-- sources / javadoc 是 Maven Central 的硬性要求，随 package 一起产出 -->
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-source-plugin</artifactId>
+				<version>3.4.0</version>
+				<executions>
+					<execution>
+						<id>attach-sources</id>
+						<goals>
+							<goal>jar-no-fork</goal>
+						</goals>
+					</execution>
+				</executions>
+			</plugin>
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-javadoc-plugin</artifactId>
+				<version>3.12.0</version>
+				<executions>
+					<execution>
+						<id>attach-javadocs</id>
+						<goals>
+							<goal>jar</goal>
+						</goals>
+					</execution>
+				</executions>
+				<configuration>
+					<!-- 注释风格偏工程记录（@author/@date 自定义块标签、HTML 片段不严格闭合），
+						 用 doclint=none 关掉规范检查，只要求 javadoc 能跑通并产出 jar。 -->
+					<doclint>none</doclint>
+					<quiet>true</quiet>
+					<!-- @date 不是标准块标签；不注册会报 "unknown tag. Unregistered custom tag?" 并让日期丢失 -->
+					<tags>
+						<tag>
+							<name>date</name>
+							<placement>A</placement>
+							<head>Date</head>
+						</tag>
+					</tags>
+				</configuration>
+			</plugin>
+			<plugin>
+				<groupId>org.sonatype.central</groupId>
+				<artifactId>central-publishing-maven-plugin</artifactId>
+				<version>0.12.0</version>
+				<extensions>true</extensions>
+				<configuration>
+					<!-- 认证只依赖 settings.xml 中 <server id="central"> 的 Sonatype user token。
+						 tokenAuth 是 0.4.x 的旧参数，0.12.0 已移除，保留会报未知参数错误。 -->
+					<publishingServerId>central</publishingServerId>
+					<deploymentName>autumn-data-${project.version}</deploymentName>
+					<autoPublish>true</autoPublish>
+					<waitUntil>PUBLISHED</waitUntil>
+				</configuration>
+			</plugin>
+		</plugins>
+	</build>
+
+	<!-- 签名只在发布时执行：mvn -Prelease deploy。
+	     默认的 clean install / package 不加载 gpg 插件，不需要本机私钥，也不会因漏配 settings.xml 失败。 -->
+	<profiles>
+		<profile>
+			<id>release</id>
+			<build>
+				<plugins>
+					<plugin>
+						<groupId>org.apache.maven.plugins</groupId>
+						<artifactId>maven-gpg-plugin</artifactId>
+						<version>3.2.8</version>
+						<executions>
+							<execution>
+								<id>sign-artifacts</id>
+								<phase>verify</phase>
+								<goals>
+									<goal>sign</goal>
+								</goals>
+							</execution>
+						</executions>
+					</plugin>
+				</plugins>
+			</build>
+		</profile>
+	</profiles>
 
 </project>

@@ -3,9 +3,9 @@
 	xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
 	<modelVersion>4.0.0</modelVersion>
 	<parent>
-		<groupId>xyz.wewin.autumn</groupId>
+		<groupId>xyz.we-win.autumn</groupId>
 		<artifactId>autumn-data</artifactId>
-		<version>0.0.1-SNAPSHOT</version>
+		<version>0.1.0-RELEASE</version>
 	</parent>
 	<artifactId>autumn-data-jdbc-spring-boot-starter</artifactId>
 	<name>autumn-data-jdbc-spring-boot-starter</name>
@@ -14,18 +14,24 @@
 	<dependencies>
 		<!-- 被集成的核心库（零 Spring） -->
 		<dependency>
-			<groupId>xyz.wewin.autumn</groupId>
+			<groupId>xyz.we-win.autumn</groupId>
 			<artifactId>autumn-data-jdbc</artifactId>
 		</dependency>
 		<!-- 方言抽象（自动配置直接引用 Dialect / DialectResolver） -->
 		<dependency>
-			<groupId>xyz.wewin.autumn</groupId>
+			<groupId>xyz.we-win.autumn</groupId>
 			<artifactId>autumn-data-common</artifactId>
 		</dependency>
 		<!-- 动态表 CRUD（MetaMapper / MetaTableRegistry），核心零 Spring -->
 		<dependency>
-			<groupId>xyz.wewin.autumn</groupId>
+			<groupId>xyz.we-win.autumn</groupId>
 			<artifactId>autumn-data-meta-jdbc</artifactId>
+		</dependency>
+		<!-- 自带 JSR-269 处理器：使用方只引 starter 就能编译 @AutumnRepository（配 <maven.compiler.proc>full</maven.compiler.proc>），
+		     不必再写 annotationProcessorPaths。与 autumn-service-framework 的 starter 打包方式一致。 -->
+		<dependency>
+			<groupId>xyz.we-win.autumn</groupId>
+			<artifactId>autumn-data-jdbc-compiler</artifactId>
 		</dependency>
 		<!-- Spring Boot JDBC 基础设施：DataSource 绑定、HikariCP、spring-jdbc/spring-tx、logging starter -->
 		<dependency>

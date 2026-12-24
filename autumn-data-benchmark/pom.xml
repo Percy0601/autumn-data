@@ -3,9 +3,9 @@
 	xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
 	<modelVersion>4.0.0</modelVersion>
 	<parent>
-		<groupId>xyz.wewin.autumn</groupId>
+		<groupId>xyz.we-win.autumn</groupId>
 		<artifactId>autumn-data</artifactId>
-		<version>0.0.1-SNAPSHOT</version>
+		<version>0.1.0-RELEASE</version>
 	</parent>
 	<artifactId>autumn-data-benchmark</artifactId>
 	<name>autumn-data-benchmark</name>
@@ -20,7 +20,7 @@
 	<dependencies>
 		<!-- 被比较的一方：动态表 CRUD -->
 		<dependency>
-			<groupId>xyz.wewin.autumn</groupId>
+			<groupId>xyz.we-win.autumn</groupId>
 			<artifactId>autumn-data-meta-jdbc</artifactId>
 		</dependency>
 		<!-- 被比较的另一方：MyBatis 核心（不引 spring 集成，避免两套容器语义混进来） -->
@@ -61,6 +61,15 @@
 
 	<build>
 		<plugins>
+			<!-- 压测对照工程，不随主工程发布；central-publishing 不识别 maven.deploy.skip，用 skipPublishing 显式排除 -->
+			<plugin>
+				<groupId>org.sonatype.central</groupId>
+				<artifactId>central-publishing-maven-plugin</artifactId>
+				<extensions>true</extensions>
+				<configuration>
+					<skipPublishing>true</skipPublishing>
+				</configuration>
+			</plugin>
 			<plugin>
 				<groupId>org.apache.maven.plugins</groupId>
 				<artifactId>maven-compiler-plugin</artifactId>

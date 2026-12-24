@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+	<modelVersion>4.0.0</modelVersion>
+
+	<parent>
+		<groupId>xyz.we-win.autumn</groupId>
+		<artifactId>autumn-data</artifactId>
+		<version>0.1.0-RELEASE</version>
+	</parent>
+
+	<artifactId>autumn-data-bom</artifactId>
+	<packaging>pom</packaging>
+	<name>autumn-data-bom</name>
+	<description>autumn-data 版本对齐 BOM：import 一次即可省略各模块版本号。</description>
+
+	<!--
+		使用方写法（只对齐 autumn-data 自己的模块，Spring Boot 父 POM / BOM 仍由使用方自己指定）：
+
+		<dependencyManagement>
+		    <dependencies>
+		        <dependency>
+		            <groupId>xyz.we-win.autumn</groupId>
+		            <artifactId>autumn-data-bom</artifactId>
+		            <version>0.1.0-RELEASE</version>
+		            <type>pom</type>
+		            <scope>import</scope>
+		        </dependency>
+		    </dependencies>
+		</dependencyManagement>
+
+		之后引 starter / 各核心库都不写 <version>。
+	-->
+	<dependencyManagement>
+		<dependencies>
+			<dependency>
+				<groupId>xyz.we-win.autumn</groupId>
+				<artifactId>autumn-data-common</artifactId>
+				<version>${project.version}</version>
+			</dependency>
+			<dependency>
+				<groupId>xyz.we-win.autumn</groupId>
+				<artifactId>autumn-data-jdbc</artifactId>
+				<version>${project.version}</version>
+			</dependency>
+			<dependency>
+				<groupId>xyz.we-win.autumn</groupId>
+				<artifactId>autumn-data-jdbc-compiler</artifactId>
+				<version>${project.version}</version>
+			</dependency>
+			<dependency>
+				<groupId>xyz.we-win.autumn</groupId>
+				<artifactId>autumn-data-jdbc-spring-boot-starter</artifactId>
+				<version>${project.version}</version>
+			</dependency>
+			<dependency>
+				<groupId>xyz.we-win.autumn</groupId>
+				<artifactId>autumn-data-meta-jdbc</artifactId>
+				<version>${project.version}</version>
+			</dependency>
+		</dependencies>
+	</dependencyManagement>
+
+</project>

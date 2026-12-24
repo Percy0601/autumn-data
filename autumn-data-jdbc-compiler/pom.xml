@@ -3,29 +3,27 @@
 	xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
 	<modelVersion>4.0.0</modelVersion>
 	<parent>
-		<groupId>xyz.wewin.autumn</groupId>
+		<groupId>xyz.we-win.autumn</groupId>
 		<artifactId>autumn-data</artifactId>
-		<version>0.0.1-SNAPSHOT</version>
+		<version>0.1.0-RELEASE</version>
 	</parent>
 	<artifactId>autumn-data-jdbc-compiler</artifactId>
 	<name>autumn-data-jdbc-compiler</name>
-	<description>JSR-269 注解处理器：编译期为 @AutumnRepository 接口生成实现类。仅编译期使用（provided / annotationProcessorPaths），运行时不依赖。</description>
+	<description>JSR-269 注解处理器：编译期为 @AutumnRepository 接口生成实现类。由 starter 传递引入，仅编译期生效，运行期不参与。</description>
 
 	<properties>
 		<!--
-			不发布到远端仓库，但必须装进本地仓库：示例模块的 annotationProcessorPaths 是按
-			GAV 解析的，单模块构建（mvn spring-boot:run -pl ...-using / IDE 从仓库取依赖）拿不到
-			 reactor 里的 target/classes。不 install 就只能命中本地仓库里那份旧 jar，
-			表现为生成的实现类缺新方法，或整个 META-INF/autumn-data/repositories 清单为空 →
-			启动时 "required a bean of type 'XRepository' that could not be found"。
+			本模块自己编译时必须关掉注解处理：根 POM 打开了 proc=full（让使用方无需配 annotationProcessorPaths），
+			而本模块的 META-INF/services 里注册的正是自己，资源先于 classes 落盘，
+			javac 会报「Provider ...AutoRepositoryProcessor not found」。处理器无需处理自身。
 		-->
-		<maven.deploy.skip>true</maven.deploy.skip>
+		<maven.compiler.proc>none</maven.compiler.proc>
 	</properties>
 
 	<dependencies>
 		<!-- 编译期方言（决定生成 SQL 是否给标识符加引号），故 provided -->
 		<dependency>
-			<groupId>xyz.wewin.autumn</groupId>
+			<groupId>xyz.we-win.autumn</groupId>
 			<artifactId>autumn-data-common</artifactId>
 			<scope>provided</scope>
 		</dependency>
@@ -36,10 +34,11 @@
 		</dependency>
 
 		<!-- 处理器自测：用系统 JavaCompiler 起进程内编译 -->
-		<!-- 生成代码引用 AutumnJdbc / RowMapper / @Service，进程内编译产物时需要它们在测试类路径上（处理器本身不依赖 Spring） -->
+		<!-- 生成代码只引用 autumn-data-jdbc 的 AutumnJdbc / RowMapper 与仓储注解，测试进程内编译需要它们在测试类路径上。
+		     这里刻意依赖 jdbc 而不是 starter：starter 反过来要依赖本模块（自带处理器），依赖 starter 会形成模块环。 -->
 		<dependency>
-			<groupId>xyz.wewin.autumn</groupId>
-			<artifactId>autumn-data-jdbc-spring-boot-starter</artifactId>
+			<groupId>xyz.we-win.autumn</groupId>
+			<artifactId>autumn-data-jdbc</artifactId>
 			<scope>test</scope>
 		</dependency>
 		<dependency>

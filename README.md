@@ -18,14 +18,40 @@ Autumn 数据访问层：**编译期静态仓储**（`autumn-data-jdbc`）+ **�
 
 ## 快速开始
 
-使用方只引 starter，配 `spring.datasource.*` 即可：
+**0.1.0-RELEASE 已发布至 Maven Central**（`xyz.we-win.autumn`），要求 JDK 25+。
+
+使用方只引 starter，配 `spring.datasource.*` 即可。推荐先 import 一次 BOM，各模块都不用再写版本号：
 
 ```xml
-<dependency>
-    <groupId>xyz.wewin.autumn</groupId>
-    <artifactId>autumn-data-jdbc-spring-boot-starter</artifactId>
-</dependency>
+<dependencyManagement>
+    <dependencies>
+        <dependency>
+            <groupId>xyz.we-win.autumn</groupId>
+            <artifactId>autumn-data-bom</artifactId>
+            <version>0.1.0-RELEASE</version>
+            <type>pom</type>
+            <scope>import</scope>
+        </dependency>
+    </dependencies>
+</dependencyManagement>
+
+<dependencies>
+    <dependency>
+        <groupId>xyz.we-win.autumn</groupId>
+        <artifactId>autumn-data-jdbc-spring-boot-starter</artifactId>
+    </dependency>
+</dependencies>
 ```
+
+```xml
+<!-- 0.1.0 起 starter 自带 JSR-269 处理器（autumn-data-jdbc-compiler），不用配 annotationProcessorPaths；
+     JDK 23+ 默认关闭注解处理，这一行负责打开它，否则 @AutumnRepository 的代码生成不会发生。 -->
+<properties>
+    <maven.compiler.proc>full</maven.compiler.proc>
+</properties>
+```
+
+实体沿用 JPA 注解（`@Entity` / `@Table` / `@Column` / `@Id`、`@OneToMany` 等），`jakarta.persistence-api` 已由 starter 传递引入，不用单独声明。
 
 静态仓储：
 

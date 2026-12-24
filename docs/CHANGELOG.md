@@ -3,6 +3,34 @@
 本文收录 README 精简前的开发进度清单（迁移于 2026-11-23），保留当时的实现细节与技术取舍。
 当前能力以 [README.md](../README.md) 与 [docs/meta-dynamic-crud.md](meta-dynamic-crud.md) 为准。
 
+## 0.1.0-RELEASE（2026-12-25）首个正式版本，发布到 Maven Central
+
+首个正式版本，落点为「零反射 JDBC 仓储（编译期）+ 动态表 CRUD（运行期）」，坐标与发布工程一并收口。
+
+- [x] 坐标统一到 `xyz.we-win.autumn`（与 autumn-service-framework 同一个已通过 Sonatype 验证的命名空间；
+      原 `xyz.wewin.autumn` 对应的 `wewin.xyz` 没有验证 TXT 记录，直接发会被 Central 拒）。版本 `0.0.1-SNAPSHOT` → `0.1.0-RELEASE`。
+      Java 包名保持 `xyz.wewin.autumn.*` 不变（包名与 Maven groupId 无耦合）。
+- [x] 新增 `autumn-data-bom`：import 一次即可省略全部模块版本号，解决此前 README 依赖片段无 `<version>` 的问题。
+- [x] starter 自带注解处理器：`autumn-data-jdbc-spring-boot-starter` 直接依赖 `autumn-data-jdbc-compiler`，
+      使用方配 `<maven.compiler.proc>full</maven.compiler.proc>` 就能生成 `@AutumnRepository` 实现，不必再写 `annotationProcessorPaths`
+      （与 autumn-service-framework 1.1.0 的 starter 做法一致）。
+- [x] 解除模块环：compiler 的测试依赖由 starter 改为 `autumn-data-jdbc`（生成代码只需要 `AutumnJdbc` / `RowMapper` 与仓储注解，
+      不涉及 Spring），否则 starter → compiler → starter 会构成 reactor 循环。
+- [x] 处理器模块自身编译关掉注解处理（`maven.compiler.proc=none`）：资源先于 classes 落盘，
+      开着 proc 会让 javac 解析自己注册的 `META-INF/services` 并报 `Provider ...AutoRepositoryProcessor not found`。
+- [x] `jakarta.persistence-api` 提升为 `autumn-data-jdbc` 的编译期传递依赖：实体沿用 JPA 注解，
+      此前只声明在 compiler 的 provided 里，使用方按 README 只引 starter 会报「程序包 jakarta.persistence 不存在」。
+- [x] 补齐 Maven Central 发布工程（参照 autumn-service-framework 根 POM）：`licenses` / `developers` / `scm`（tag `v0.1.0-RELEASE`）/
+      `distributionManagement`（central.sonatype.com 的 releases 与 snapshots）/ `central-publishing-maven-plugin` 0.12.0 /
+      `maven-source-plugin` 3.4.0 / `maven-javadoc-plugin` 3.12.0，签名器 `maven-gpg-plugin` 3.2.8 只在 `-Prelease` 下启用。
+- [x] `autumn-data-jdbc-spring-boot-starter-using` 与 `autumn-data-benchmark` 用 `skipPublishing=true` 排除
+      （`central-publishing` 不识别 `maven.deploy.skip`）。
+- [x] 修复 javadoc 生成失败（`attach-javadocs` 报 10 errors）：自定义 `@date` 块标签未注册、`</p>` 悬空、
+      record 组件缺 `@param`。配置改为 `doclint=none` + 注册 `date` 标签，与 autumn-service-framework 一致。
+- [x] 验证：9 模块（含 BOM）`mvn -B clean install` BUILD SUCCESS，355 个用例全绿；5 个发布模块的
+      `jar / sources / javadoc` 三类产物齐全；另起独立使用方工程只引 starter + `proc=full`，
+      自动生成 `OrderRepositoryImpl` 与 `META-INF/autumn-data/repositories` 清单。
+
 ## 2026-12-24 学生选课库补齐 meta_student 主表
 
 - [x] `starter-using` 的 `db/student-course-schema.sql` 补齐 `meta_student` 建表（此前只在测试资源
