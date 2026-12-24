@@ -3,6 +3,22 @@
 本文收录 README 精简前的开发进度清单（迁移于 2026-11-23），保留当时的实现细节与技术取舍。
 当前能力以 [README.md](../README.md) 与 [docs/meta-dynamic-crud.md](meta-dynamic-crud.md) 为准。
 
+## 2026-12-24 学生选课库补齐 meta_student 主表
+
+- [x] `starter-using` 的 `db/student-course-schema.sql` 补齐 `meta_student` 建表（此前只在测试资源
+      `test-schema.sql` 里有 DDL，空库初始化后 `MetaDataController.findById` / 自定义 XML 查询会因缺表报错）：
+      `id / name / amount / qty / created_at` 五列，主键自增，列注释与表注释随建表落库，仍带 `IF NOT EXISTS` 幂等。
+- [x] `db/student-course-data.sql` 补学生种子：1 张三（88.50 / 3）、2 李四（92.00 / 4），
+      与已有选课记录里的 `student_id` 口径一致；脚本头部说明同步为「学生 + 院系 / 教师 / 课程 / 教学班 / 选课」。
+- [x] 已在 H2 `autumn_data` 库执行 schema 并灌入学生种子，自增起点 `RESTART WITH 100`（避开固定主键 1~2）；
+      运行中的 using 应用 `GET /meta-data/rows/1` 返回张三，`POST /metadata/custom/query` 的
+      `report/student_report.xml#studentCourses` 四表 JOIN 编译与执行正常。
+- [x] `MetaCustomDataController` 的 `where` 允许空节点：省略 / `null` / `{}` / `[]` 一律等价于「不带条件」，
+      不再抛 `condition node at where must be a non-empty JSON object`（之前前端传 `"where": {}` 直接 500）；
+      新增用例 `emptyWhereObjectMeansNoCondition` 覆盖空对象与空数组 + 排序的组合。
+- [x] `meta-data-custom/xml/report/student_report.xml` 增加 `studentsByIds` 示例语句（按条件树查 `meta_student`，
+      `<where>${criteria}</where>` + `${criteria.orderBy}`），配合 `/metadata/custom/query` 演示 in 条件、排序与分页。
+
 ## 2026-12-23 依赖版本统一到根 POM 并升级
 
 - [x] 版本唯一维护点收敛到根 `pom.xml` 的 `<properties>`：一组覆盖 `spring-boot-dependencies` BOM 同名属性

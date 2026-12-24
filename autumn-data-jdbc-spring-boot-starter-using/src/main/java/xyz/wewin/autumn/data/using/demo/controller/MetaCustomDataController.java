@@ -43,7 +43,8 @@ import xyz.wewin.autumn.data.meta.jdbc.sql.MetaCriteria;
  *   <li>{@code where}：条件树。叶子是 {@code {"field":"c.course_name","op":"like","value":"数据"}}，{@code field}
  *       写自定义 SQL 里的列或别名限定列（{@code column} / {@code alias.column}），{@code op} 缺省为 {@code eq}，
  *       支持 {@code eq/ne/gt/ge/lt/le/like/likeLeft/likeRight/notLike/in/notIn/between/notBetween/isNull/isNotNull}；
- *       分组是 {@code {"and":[节点,...]}}、{@code {"or":[节点,...]}}、{@code {"not":节点或节点数组}}，可任意嵌套；</li>
+ *       分组是 {@code {"and":[节点,...]}}、{@code {"or":[节点,...]}}、{@code {"not":节点或节点数组}}，可任意嵌套；
+ *       省略、{@code null}、{@code {}}、{@code []} 都等价于「不带条件」，不会报错；</li>
  *   <li>{@code orderBy}：{@code [{"field":"e.score","desc":true}]}，只在 XML 语句写了
  *       {@code ${criteria.orderBy}} 时生效；</li>
  *   <li>{@code type}：可选，VO 类全称（如 {@code xyz...CourseStat}）；带它时走类型化重载返回 VO，
@@ -164,10 +165,10 @@ public class MetaCustomDataController {
 	// 条件树（JSON）→ MetaCriteria（字段是自定义 SQL 的列 / 别名限定列）
 	// ------------------------------------------------------------------
 
-	/** {@code where} 节点 → 条件构造器：顶层没有节点就是空条件。 */
+	/** {@code where} 节点 → 条件构造器：顶层没有节点就是空条件（{@code null} / {@code {}} / {@code []} 都算）。 */
 	private static MetaCriteria criteriaOf(Object where) {
 		MetaCriteria criteria = new MetaCriteria();
-		if (where == null) {
+		if (isEmptyNode(where)) {
 			return criteria;
 		}
 		Map<?, ?> map = jsonObject(where, "where");
@@ -182,6 +183,20 @@ public class MetaCustomDataController {
 			addNode(criteria, false, where, "where");
 		}
 		return criteria;
+	}
+
+	/** 空条件节点：省略、{@code null}、{@code {}}、{@code []} 都等价于「不带条件」，不报错。 */
+	private static boolean isEmptyNode(Object node) {
+		if (node == null) {
+			return true;
+		}
+		if (node instanceof Map<?, ?> map) {
+			return map.isEmpty();
+		}
+		if (node instanceof List<?> list) {
+			return list.isEmpty();
+		}
+		return false;
 	}
 
 	/**

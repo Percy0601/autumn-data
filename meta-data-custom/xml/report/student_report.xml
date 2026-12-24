@@ -87,4 +87,12 @@
         ORDER BY e.score DESC, e.id
     </select>
 
+    <!-- 按条件树查学生（供 /metadata/custom/query 演示 in 条件、排序与分页）：id/name/amount/qty 均可作条件列 -->
+    <select id="studentsByIds">
+        SELECT id, name, amount, qty, created_at
+        FROM meta_student
+        <where>${criteria}</where>
+        ${criteria.orderBy}
+    </select>
+
 </mapper>

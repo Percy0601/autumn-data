@@ -93,6 +93,22 @@ class MetaCustomDataControllerTest {
 		assertThat(property(rows.get(0), "ID")).isEqualTo(1);
 	}
 
+	/** {@code where} 传空对象 / 空数组等价于「不带条件」：以前会报 condition node must be non-empty 而 500。 */
+	@Test
+	void emptyWhereObjectMeansNoCondition() {
+		String emptyObject = this.call("POST", "/metadata/custom/query", """
+				{"file": "custom_student_report.xml", "id": "students", "where": {}}
+				""", 200);
+		assertThat(JsonPath.<String>read(emptyObject, "$.mode")).isEqualTo("list");
+		assertThat(JsonPath.<String>read(emptyObject, "$.sql")).doesNotContain("WHERE");
+
+		String emptyArray = this.call("POST", "/metadata/custom/query", """
+				{"file": "custom_student_report.xml", "id": "students",
+				 "where": [], "orderBy": [{"field": "amount", "desc": true}]}
+				""", 200);
+		assertThat(JsonPath.<String>read(emptyArray, "$.sql")).doesNotContain("WHERE").contains("ORDER BY amount DESC");
+	}
+
 	@Test
 	void typedVoQueryMapsToRequestedClass() {
 		String body = this.call("POST", "/metadata/custom/query", """
