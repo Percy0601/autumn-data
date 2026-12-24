@@ -96,6 +96,22 @@ public class MetaCustomDataController {
 	/**
 	 * 按「XML 文件路径 + 语句 id + MetaCriteria 条件树」执行自定义查询。
 	 *
+     *
+     * <pre>
+     *     curl \
+     *   -X POST \
+     *   'http://localhost:8080/metadata/custom/query' \
+     *   -H 'Content-Type: application/json' \
+     *   --data-raw '{
+     *     "file": "report/student_report.xml",
+     *     "id": "studentsByIds",
+     *     "mode": "page",
+     *     "where": {"field": "id", "op": "in", "value": [1, 2]},
+     *     "orderBy": [{"field": "amount", "desc": true}],
+     *     "page": 0,
+     *     "size": 10
+     * }'
+     * </pre>
 	 * @param json 请求体（JSON 对象文本），空体缺 {@code file}/{@code id} 会报错
 	 * @return 文件、语句 id、模式、可用语句、条件回显、SQL、绑定实参与查询结果
 	 */
