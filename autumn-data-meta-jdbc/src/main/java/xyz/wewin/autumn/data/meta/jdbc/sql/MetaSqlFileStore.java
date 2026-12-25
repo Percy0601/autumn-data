@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
@@ -667,8 +668,40 @@ public final class MetaSqlFileStore {
 			if (content != null) {
 				return new Source(content, target.toString(), target, stamp(target));
 			}
+			// 表名大小写随方言而变（H2 / Oracle 回大写，MySQL / PostgreSQL 回小写），文件寻址不能
+			// 依赖调用方猜对大小写：精确文件名取不到时按目录做一次不区分大小写的兜底，
+			// 否则同一份手写 XML 在 Windows（文件系统不敏感）能读到、在 Linux 上读不到。
+			Path actual = matchIgnoringCase(target);
+			if (actual != null) {
+				String matched = readIfExists(actual);
+				if (matched != null) {
+					return new Source(matched, actual.toString(), actual, stamp(actual));
+				}
+			}
 		}
 		return new Source(null, description, null, -1L);
+	}
+
+	/** 同一目录内按文件名不区分大小写找这份文件；找不到返回 {@code null}。 */
+	private static Path matchIgnoringCase(Path target) {
+		Path parent = target.getParent();
+		Path fileName = target.getFileName();
+		if (parent == null || fileName == null || !Files.isDirectory(parent)) {
+			return null;
+		}
+		String expected = fileName.toString();
+		try (DirectoryStream<Path> entries = Files.newDirectoryStream(parent)) {
+			for (Path entry : entries) {
+				String candidate = String.valueOf(entry.getFileName());
+				if (!candidate.equals(expected) && candidate.equalsIgnoreCase(expected)) {
+					return entry;
+				}
+			}
+		}
+		catch (IOException ex) {
+			return null;
+		}
+		return null;
 	}
 
 	/**

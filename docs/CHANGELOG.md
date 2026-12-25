@@ -3,6 +3,35 @@
 本文收录 README 精简前的开发进度清单（迁移于 2026-11-23），保留当时的实现细节与技术取舍。
 当前能力以 [README.md](../README.md) 与 [docs/meta-dynamic-crud.md](meta-dynamic-crud.md) 为准。
 
+## 未发布
+
+### MySQL / PostgreSQL 真实库方言矩阵
+
+原先「方言能被接受」只有 H2 的 `MODE=MySQL` / `MODE=PostgreSQL` 一条证据链，证明不了驱动元数据、
+自增键回填、真库解析器与分页语序。补一套连真库的矩阵：
+
+- [x] 新增 `autumn-data-meta-jdbc` 的 `dialect` 测试包：`AbstractDialectMatrixTest` 承载 8 个场景
+      （元数据快照 / 自增键回填与类型 / 变更集更新 / 逻辑删除 / 条件树 / 参数化分页 / 批量写入 / 生成语句的方言引用），
+      `MySqlMatrixTest`、`PostgreSqlMatrixTest` 各自提供 DDL 与驱动 DataSource。
+- [x] 连接参数由外部给（`autumn.test.mysql.url|user|password`、`autumn.test.postgres.*`，同名环境变量兜底）：
+      不给参数时整套用例 `Assumptions` skip，常规 `mvn test` 不受影响（当前 161 个用例里 16 个为此跳过）。
+- [x] 只覆盖两个库都有的列类型与写法（`BIGINT` / `VARCHAR` / `DECIMAL` / `INT` / 时间，表名列名全小写不加引号），
+      单库独有类型仍留在方言自身单测里。
+- [x] `autumn-data-meta-jdbc` 加 `mysql-connector-j`、`postgresql` 两个 test-scope 驱动（版本由 Spring Boot BOM 管理）。
+- [x] 新增 `.github/workflows/build.yml`：`build`（H2 全量）+ `mysql-matrix`（`mysql:8.4` service）+ `postgres-matrix`（`postgres:17` service）。
+- [x] 新增 [dialect-matrix.md](dialect-matrix.md)，README 补运行方式与文档入口。
+
+### 语句文件寻址不再依赖表名大小写
+
+在 Linux 上跑全量（真库矩阵同开）时暴露的既有缺陷：H2 / Oracle 从 `DatabaseMetaData` 回的表名是大写，
+语句文件寻址又是按 `MetaTable.name()` 拼 `{表名}.xml`，于是手写在 `meta-data-custom/xml/erp-default/single_order.xml`
+的自定义语句只在 Windows（文件系统大小写不敏感）能读到，Linux 上被当成「自定义文件不存在」，
+自定义 id 全部丢失（`MetaSingleDataSourceTest.businessNamespaceReadsLayeredDirectories` 直接失败）。
+
+- [x] `MetaSqlFileStore.locate` 精确文件名取不到时，按所在目录做一次不区分大小写的兜底匹配，
+      命中后记真实路径做指纹，缓存失效语义不变；auto / custom 两条读链共用同一 `locate`，两边行为一致。
+- [x] 命中不改变写回策略：生成文件仍按当前表名落盘，不额外引入大写↔小写重命名。
+
 ## 1.0.0-RELEASE（2026-12-25）首个正式版本，发布到 Maven Central
 
 首个正式版本，落点为「零反射 JDBC 仓储（编译期）+ 动态表 CRUD（运行期）」，坐标与发布工程一并收口。

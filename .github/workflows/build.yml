@@ -1,0 +1,89 @@
+name: build
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+
+jobs:
+  # 1) 与数据库无关的全部用例（H2 内存库）—— 主构建
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+      - name: mvn install
+        run: mvn -B -ntp install
+
+  # 2) MySQL 真实库方言矩阵：连真 MySQL，不是 H2 的 MODE=MySQL
+  mysql-matrix:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: autumn
+          MYSQL_USER: autumn
+          MYSQL_PASSWORD: autumn
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uautumn -pautumn"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+      - name: install（跳过用例，只为把依赖装进本地仓库）
+        run: mvn -B -ntp -DskipTests install
+      - name: MySqlMatrixTest
+        run: >
+          mvn -B -ntp -pl autumn-data-meta-jdbc test
+          -Dtest=MySqlMatrixTest
+          -Dautumn.test.mysql.url="jdbc:mysql://127.0.0.1:3306/autumn?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC"
+          -Dautumn.test.mysql.user=autumn
+          -Dautumn.test.mysql.password=autumn
+
+  # 3) PostgreSQL 真实库方言矩阵
+  postgres-matrix:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: autumn
+          POSTGRES_USER: autumn
+          POSTGRES_PASSWORD: autumn
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U autumn -d autumn"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+      - name: install（跳过用例，只为把依赖装进本地仓库）
+        run: mvn -B -ntp -DskipTests install
+      - name: PostgreSqlMatrixTest
+        run: >
+          mvn -B -ntp -pl autumn-data-meta-jdbc test
+          -Dtest=PostgreSqlMatrixTest
+          -Dautumn.test.postgres.url=jdbc:postgresql://127.0.0.1:5432/autumn
+          -Dautumn.test.postgres.user=autumn
+          -Dautumn.test.postgres.password=autumn

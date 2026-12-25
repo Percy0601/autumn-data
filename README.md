@@ -183,12 +183,26 @@ curl http://localhost:8080/metadata/rows/1
 ./mvnw -B clean install          # 或本机 Maven（需 JDK 25）
 ```
 
+方言矩阵默认跳过，给了库地址才会连真库跑（不给参数时那 16 个用例计入 `Skipped`，构建照常成功）：
+
+```bash
+# MySQL
+./mvnw -B -pl autumn-data-meta-jdbc test -Dtest=MySqlMatrixTest \
+  -Dautumn.test.mysql.url="jdbc:mysql://127.0.0.1:3306/autumn?useSSL=false&allowPublicKeyRetrieval=true" \
+  -Dautumn.test.mysql.user=autumn -Dautumn.test.mysql.password=autumn
+
+# PostgreSQL
+./mvnw -B -pl autumn-data-meta-jdbc test -Dtest=PostgreSqlMatrixTest \
+  -Dautumn.test.postgres.url=jdbc:postgresql://127.0.0.1:5432/autumn \
+  -Dautumn.test.postgres.user=autumn -Dautumn.test.postgres.password=autumn
+```
+
 ## 技术栈
 
 - Java 25，Spring Boot 4.2.1 父 POM（仅 BOM / 构建约定）；所有依赖版本统一在最外层 `pom.xml` 的 `<properties>` 维护，子模块不写依赖版本
 - HikariCP 由 starter / 使用方提供，核心 JDBC 模块只依赖 `javax.sql.DataSource`
 - MyBatis 式 XML 方言由 `autumn-data-common` 解析成同一棵 AST：静态实体编译期生成 Java，动态表运行期解释
-- MySQL / MariaDB / TiDB / OceanBase、PostgreSQL、H2 / Default 方言：标识符引号、参数化分页、逻辑删除字面量按方言生成；真实驱动行为当前仍靠 H2 兼容模式与元数据 mock 验证
+- MySQL / MariaDB / TiDB / OceanBase、PostgreSQL、H2 / Default 方言：标识符引号、参数化分页、逻辑删除字面量按方言生成；**MySQL 与 PostgreSQL 另有连真库的方言矩阵**（自增键回填、驱动元数据、条件树、分页语序、逻辑删除、批量写入），见 [docs/dialect-matrix.md](docs/dialect-matrix.md)
 - GraalVM Native Image：common 自带资源 / 反射配置，APT 为生成的仓储实现类写 `reflect-config.json`，Spring AOT hints 补齐 `meta-data-custom` 下的 XML / JSON、仓储清单与 XML `resultType` 类型
 
 ## 文档
@@ -197,4 +211,5 @@ curl http://localhost:8080/metadata/rows/1
 - [完整 JSON / XML 示例](docs/examples/meta-data-custom)
 - [Spring Data 派生查询规范](docs/spring-data-derived-query.md)
 - [依赖分层实证对照](docs/dependency-layering.md)
+- [MySQL / PostgreSQL 方言真实矩阵](docs/dialect-matrix.md)
 - [变更记录（历史进度清单）](docs/CHANGELOG.md)
