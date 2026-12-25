@@ -251,12 +251,13 @@ mvnw -Pnative package -pl autumn-data-jdbc-spring-boot-starter-using -am -DskipT
 cd autumn-data-jdbc-spring-boot-starter-using && ./target/autumn-data-using.exe   # target/sql 已由构建复制好
 ```
 
-macOS / Linux 上直接用脚本更省事，它顺手把 native-image 的堆与并行线程管住（默认 `-Xmx24g`、`--parallelism=2`，
-笔记本不会全核 100% 打到 90℃；`NATIVE_IMAGE_XMX` / `NATIVE_IMAGE_PARALLELISM` 可覆盖，详见
-[scripts/README.md](scripts/README.md)）：
+两条脚本命令更省事，顺手把 native-image 的堆与并行线程管住（macOS / Linux 默认 `-Xmx24g`、`--parallelism=2`；
+Windows 按物理内存 75% 定堆、上限 32g，并行取逻辑核数一半；都能用 `NATIVE_IMAGE_XMX` /
+`NATIVE_IMAGE_PARALLELISM` 覆盖，详见 [scripts/README.md](scripts/README.md)）：
 
 ```bash
-./scripts/build-native.sh
+./scripts/build-native.sh          # macOS / Linux
+scripts\build-native.bat           # Windows（先跑 vcvars64.bat）
 ```
 
 实测（Windows 11 + GraalVM 25.0.4.1.1，native-image 本体约 10 分钟）：镜像 101.8 MiB，

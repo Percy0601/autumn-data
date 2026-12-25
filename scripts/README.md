@@ -4,7 +4,8 @@
 | --- | --- |
 | `start-h2.bat` / `start-h2.sh` | 本地 H2 服务启动（TCP + MySQL 兼容模式） |
 | `stop-h2.bat` / `stop-h2.sh` | 本地 H2 服务停止 |
-| `build-native.sh` | 构建 `autumn-data-using` 的 GraalVM native 镜像，顺带把 native-image 的 CPU 与内存管住 |
+| `build-native.sh` | 构建 `autumn-data-using` 的 GraalVM native 镜像，顺带把 native-image 的 CPU 与内存管住（macOS / Linux） |
+| `build-native.bat` | 同上，Windows 版：按物理内存算堆、按逻辑核数一半定并行（`cl.exe` 缺失会提示先跑 `vcvars64.bat`） |
 
 ## H2 服务
 
@@ -85,7 +86,7 @@ spring.datasource.password=123456
 MySQL 模式建出来，再 `mvn spring-boot:run -Dspring-boot.run.profiles=demo`。
 建库 SQL 见 [../db/README.md](../db/README.md)。
 
-## GraalVM Native Image 构建（build-native.sh）
+## GraalVM Native Image 构建（build-native.sh / build-native.bat）
 
 `build-native.sh` 就是 README 里那条 `mvn -Pnative package -pl ... -am -DskipTests`，额外把 native-image
 的两个资源开关提出来，避免笔记本被它吃满：
@@ -114,6 +115,32 @@ CPU 平均负载约 3.2（对比默认按 16 核铺满、全核 100% 的 90℃�
 两个默认值写在 `autumn-data-jdbc-spring-boot-starter-using/pom.xml` 的
 `native.image.xmx` / `native.image.parallelism`（16g / 4），脚本用 `-D` 覆盖；直接敲 mvn 也生效。
 注意该模块自己写了 `buildArgs`，会整体覆盖 `pluginManagement` 里的同名配置，所以并行度必须写在该模块里。
+
+### Windows（build-native.bat）
+
+`build-native.bat` 做同一件事，但堆与并行度是**按机器算出来的**，不用改脚本：
+
+| 机器 | 堆（`-Xmx`） | 并行（`--parallelism`） |
+| --- | --- | --- |
+| 16 GB 内存 | 12g | 逻辑核数的一半（16 线程 → 8），最少 2 |
+| 48 GB 内存 | 32g（36g 被 32g 上限截住） | 同上 |
+| 8 GB 内存 | 6g | 同上 |
+
+规则：堆 = 物理内存的 75%（PowerShell 读 `Win32_ComputerSystem`，读不到再退回 `wmic` 近似），
+上限 32g、下限 4g；并行度 = `NUMBER_OF_PROCESSORS` 的一半，最少 2。两个值都能用
+`NATIVE_IMAGE_XMX` / `NATIVE_IMAGE_PARALLELISM` 覆盖，嫌热就 `set NATIVE_IMAGE_PARALLELISM=2`。
+
+```bat
+scripts\build-native.bat                     :: 按机器自动算 12g / 32g 和并行度
+scripts\build-native.bat --check-only        :: 只查 GraalVM / Maven / cl.exe
+scripts\build-native.bat --run-after         :: 构建完直接跑起来
+set NATIVE_IMAGE_PARALLELISM=2 & scripts\build-native.bat
+```
+
+Windows 侧额外注意：`native-image` 要 MSVC 工具链，脚本查不到 `cl.exe` 会提示先跑
+`vcvars64.bat`（否则报 *Failed to automatically set up Windows build environment*）；
+在非交互 shell 里自动探测只给 `cl.exe` 路径、不注入 `INCLUDE` / `LIB`，会卡在 `stdio.h: No such file or directory`。
+产物是 `autumn-data-jdbc-spring-boot-starter-using\target\autumn-data-using.exe`。
 
 运行镜像前先起 H2（`./scripts/start-h2.sh`），工作目录要在模块下，`target/sql` 由构建复制好：
 
