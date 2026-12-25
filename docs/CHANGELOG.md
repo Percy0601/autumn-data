@@ -5,6 +5,8 @@
 
 ## 未发布
 
+开发线版本 `1.1.0-SNAPSHOT`（`1.0.0-RELEASE` 已发布到 Maven Central，README 中的坐标仍指已发布版本，发 1.1.0 时再统一替换）。
+
 ### MySQL / PostgreSQL 真实库方言矩阵
 
 原先「方言能被接受」只有 H2 的 `MODE=MySQL` / `MODE=PostgreSQL` 一条证据链，证明不了驱动元数据、
