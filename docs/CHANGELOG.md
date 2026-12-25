@@ -38,6 +38,17 @@
       `/metadata/custom/statements` 全部 200，两条线在同一个 native 进程里并存。
 - [x] 修正 `using` 模块 `pom.xml` 两处 `<mainClass>` 的坏值（`xyz.we-win.autumn…` → `xyz.wewin.autumn…`），
       该错值会让 `process-aot` 直接 `ClassNotFoundException`，`-Pnative` 构建不可用。
+- [x] 建表脚本外置后的启动兜底（此前在 `target/` 目录直接启动会炸：
+      `No schema scripts found at location 'file:./sql/demo-product-schema.sql'`）：
+      构建期 `maven-resources-plugin` 把模块 `sql/` 复制到 `target/sql`；运行期新增 `SchemaScriptProvisioner`
+      （`ApplicationContextInitializer`，容器 refresh 之前执行）在脚本缺失时按
+      「工作目录 → 上一级 → 可执行文件目录 → 它的上一级」找同名脚本复制过去，实在没有就抛可操作的报错。
+      仍然不读 classpath，镜像里只留代码；单测 `SchemaScriptProvisionerTest` 6 例。
+- [x] Native 实测（VS 2026 + GraalVM 25.4.4.1.1，native-image 6 分 37 秒，镜像 101.6 MiB）：
+      `target/` 下直接跑 0.175s 起、`/products` 200；删掉 `target/sql` 后由 `SchemaScriptProvisioner`
+      从模块目录补脚本，0.166s 起；把 exe 单独交付到 `dist/bin`（sql 放 `bin/sql`）、工作目录在 `dist` 时
+      0.176s 起、`/products/wire` 200 —— 三条路径都不再出现
+      `No schema scripts found at location 'file:./sql/demo-product-schema.sql'`，`using` 模块用例数 60 → 66。
 
 ### MySQL / PostgreSQL 真实库方言矩阵
 

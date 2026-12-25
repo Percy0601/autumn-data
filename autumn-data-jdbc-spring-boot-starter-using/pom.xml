@@ -62,6 +62,35 @@
 
 	<build>
 		<plugins>
+			<!--
+				建表脚本随构建复制到 target/sql：脚本本身不打包进 jar / native 镜像（改 DDL 不用重编），
+				但复制一份到 target 之后，从 target/ 目录直接启动可执行文件 / jar 也能按 file:./sql/ 找到它。
+				运行时兜底见 SchemaScriptProvisioner（脚本还是缺失时从模块目录再补一份）。
+			-->
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-resources-plugin</artifactId>
+				<executions>
+					<execution>
+						<id>copy-sql-scripts</id>
+						<phase>process-resources</phase>
+						<goals>
+							<goal>copy-resources</goal>
+						</goals>
+						<configuration>
+							<outputDirectory>${project.build.directory}/sql</outputDirectory>
+							<overwrite>true</overwrite>
+							<resources>
+								<resource>
+									<directory>${project.basedir}/sql</directory>
+									<filtering>false</filtering>
+								</resource>
+							</resources>
+						</configuration>
+					</execution>
+				</executions>
+			</plugin>
+
 			<!-- 使用方示例，不随主工程发布。central-publishing-maven-plugin 不识别 maven.deploy.skip，
 			     必须显式 skipPublishing，否则 deploy 阶段会把它一起推到 Central。 -->
 			<plugin>

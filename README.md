@@ -225,8 +225,9 @@ XML 语句 / 条件构造器，两者共用容器里同一个 `Dialect`。
 建表 / 种子脚本、手写语句 XML、MetaClass 定义都属于「会改的运行时资产」，没必要打进 jar 或 native 镜像：
 
 - `spring.sql.init.schema-locations=file:./sql/demo-product-schema.sql` —— 脚本在模块的 `sql/` 目录，
-  改 DDL 不用重编译，也不用给 native-image 登记资源；工作目录能看到 `sql/` 即可（`mvn spring-boot:run`
-  在模块目录跑，native 可执行文件放在模块目录跑）。
+  改 DDL 不用重编译，也不用给 native-image 登记资源；工作目录看不到 `sql/` 也不会挂：
+  构建会把 `sql/` 复制一份到 `target/sql`（`mvn spring-boot:run`、`java -jar`、`./target/*.exe` 都能直接找到），
+  万一还是缺，`SchemaScriptProvisioner` 会在容器 refresh 之前从模块目录（工作目录的上一级）补一份过去。
 - 动态层的自定义根本来就走文件系统优先：`custom-directory` 约定链是
   `/opt/meta-data-custom` → 工程内 `meta-data-custom` → `classpath:meta-data-custom`，
   只有最后一档才依赖打包；native 下把目录放在工作目录旁（或 `/opt`）就能被读到。
@@ -247,7 +248,7 @@ Native Image（Windows 下需 VS C++ 生成工具；`-Pnative` 只影响显式�
 
 ```bash
 mvnw -Pnative package -pl autumn-data-jdbc-spring-boot-starter-using -am -DskipTests
-cd autumn-data-jdbc-spring-boot-starter-using && ./target/autumn-data-using.exe   # 工作目录要能看到 sql/
+cd autumn-data-jdbc-spring-boot-starter-using && ./target/autumn-data-using.exe   # target/sql 已由构建复制好
 ```
 
 实测（Windows 11 + GraalVM 25.0.4.1.1，native-image 本体约 10 分钟）：镜像 101.8 MiB，

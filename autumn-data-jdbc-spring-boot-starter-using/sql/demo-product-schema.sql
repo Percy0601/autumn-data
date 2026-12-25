@@ -6,10 +6,11 @@
 -- 目标库：H2（MODE=MySQL）。语句对 MySQL 8 同样可执行（DUAL + WHERE NOT EXISTS 两库都认）。
 --
 -- 幂等：建表 IF NOT EXISTS；种子按主键 NOT EXISTS 判重，重复启动不会主键冲突、不会覆盖手改的数据。
--- 主应用启动时由 spring.sql.init 自动执行（application.properties 里的 schema-locations），
+-- 主应用启动时由 spring.sql.init 自动执行（application.properties 里的 schema-locations）；
+-- 构建会把本目录复制到 target/sql，脚本缺失时 SchemaScriptProvisioner 也会从模块目录补一份。
 -- 想手动跑：java -cp "D:\opt\h2\bin\h2-2.5.252.jar" org.h2.tools.RunScript ^
 --             -url "jdbc:h2:tcp://localhost:9092/autumn_data;MODE=MySQL;DATABASE_TO_LOWER=TRUE" ^
---             -user sa -password "" -script "autumn-data-jdbc-spring-boot-starter-using\src\main\resources\db\demo-product-schema.sql"
+--             -user sa -password "" -script "autumn-data-jdbc-spring-boot-starter-using\sql\demo-product-schema.sql"
 -- ============================================================
 
 CREATE TABLE IF NOT EXISTS demo_product (
