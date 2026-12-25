@@ -104,7 +104,7 @@
 						<groupId>org.springframework.boot</groupId>
 						<artifactId>spring-boot-maven-plugin</artifactId>
 						<configuration>
-							<mainClass>xyz.we-win.autumn.data.using.UsingApplication</mainClass>
+							<mainClass>xyz.wewin.autumn.data.using.UsingApplication</mainClass>
 						</configuration>
 						<executions>
 							<execution>
@@ -190,7 +190,7 @@
 						<extensions>true</extensions>
 						<configuration>
 							<imageName>${native.image.name}</imageName>
-							<mainClass>xyz.we-win.autumn.data.using.UsingApplication</mainClass>
+							<mainClass>xyz.wewin.autumn.data.using.UsingApplication</mainClass>
 							<classesDirectory>${project.build.directory}/native/classpath</classesDirectory>
 							<metadataRepository>
 								<enabled>true</enabled>

@@ -7,6 +7,38 @@
 
 开发线版本 `1.1.0-SNAPSHOT`（`1.0.0-RELEASE` 已发布到 Maven Central，README 中的坐标仍指已发布版本，发 1.1.0 时再统一替换）。
 
+### 使用方示例补齐静态仓储线与自定义资产模板
+
+此前 `using` 模块只演示动态线（`MetaClass` + `MetaMapper`），静态线（`@AutumnRepository` + 实体类 +
+编译期生成实现）只有处理器自测里的内存源码，使用方看不到「一个有实体类的工程长什么样」：
+
+- [x] 新增实体 `Product`（`demo_product` 表，JPA 注解，`createdAt → created_at` 走字段名转下划线）。
+- [x] 新增 `ProductRepository`：标准 CRUD + `PagingRepository#findAll(Pageable)`、派生查询
+      `findByStatusOrderByPriceDesc` / `findBySku`、派生条件 + 排序 + 分页 `findAllByStatusOrderByPriceDesc`、
+      `countByStatus`、派生删除 `deleteBySku`、`@Query` 的 VO 投影 `findSummaries` 与一条 UPDATE `addStock`。
+- [x] 新增 `AutumnDataController`（`/products/*`）：按上述方法逐个开端点，`GET /products/wire` 回实现类名与
+      所在位置，用来确认拿到的是 `…ProductRepositoryImpl`（编译期生成）而不是 JDK 代理。
+- [x] 新增 record VO `ProductSummary`（只查三列，行映射走构造器）。
+- [x] `demo_product` 表不再依赖手动脚本：`sql/demo-product-schema.sql` 幂等建表 + 三条种子，
+      主应用 `spring.sql.init.mode=always` 启动即执行；学生选课那套表仍按原方式手动初始化。
+- [x] 模板资产落到 `src/main/resources/meta-data-custom/{xml,class}/example-default/`：
+      手写语句 XML 与 MetaClass 定义 JSON 各一份，复制即可改；`CustomTemplateAssetsTest` 守模板还能解析。
+- [x] 测试：`AutumnDataControllerTest` 覆盖直调与真实 HTTP，`using` 模块用例数 58 → 60。
+      该测试类独占一个内存库（`mem:autumn-using-products`）：模块里同时存在 MOCK 与 RANDOM_PORT 两套
+      `@SpringBootTest` 上下文，共用 `mem:autumn-using-test` 时第二个上下文会再跑一遍 `spring.sql.init`，
+      导致 `MetaDataControllerTest` 的「批量失败整批回滚」断言失守（本类引入前只有一套上下文，问题不显现）。
+- [x] 建表脚本改走文件系统：`sql/demo-product-schema.sql` + `spring.sql.init.schema-locations=file:./sql/…`，
+      不再打包进 jar / native 镜像。此前它放在 classpath，JVM 上正常、native 启动直接失败
+      （`No schema scripts found at location 'classpath:db/demo-product-schema.sql'`，资源没进镜像）。
+      改法不是加资源 hint，而是把「会改的运行时资产」移出镜像：改 DDL 不用重编译，
+      动态层自定义目录本来也是文件系统优先（`/opt/meta-data-custom` → 工程内 `meta-data-custom` → classpath）。
+- [x] Native Image 实测（Windows + GraalVM 25.0.4.1.1，native-image 约 10 分钟）：镜像 101.8 MiB、
+      冷启动 0.248 秒；静态线 `/products/wire` 确认实现类是编译期生成的 `ProductRepositoryImpl`（非 `$Proxy`），
+      派生查询 / 分页 / 自增键回填 / VO 投影 / `@Query` UPDATE 与动态线 `/metadata/schema`、`/metadata/rows/{id}`、
+      `/metadata/custom/statements` 全部 200，两条线在同一个 native 进程里并存。
+- [x] 修正 `using` 模块 `pom.xml` 两处 `<mainClass>` 的坏值（`xyz.we-win.autumn…` → `xyz.wewin.autumn…`），
+      该错值会让 `process-aot` 直接 `ClassNotFoundException`，`-Pnative` 构建不可用。
+
 ### MySQL / PostgreSQL 真实库方言矩阵
 
 原先「方言能被接受」只有 H2 的 `MODE=MySQL` / `MODE=PostgreSQL` 一条证据链，证明不了驱动元数据、

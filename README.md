@@ -62,6 +62,8 @@ public interface OrderRepository extends CrudRepository<Order, Long> {
 }
 ```
 
+接口不写实现：处理器在编译期生成 `OrderRepositoryImpl`（SQL 全部内联成 `private static final String` 常量、行映射是直接 `rs.getXxx` + setter 调用），并在 `META-INF/autumn-data/repositories` 登记，starter 的 `RepositoryRegistrar` 启动时把它注册成 Bean，构造器直接注入即可。方法名写错列、参数个数对不上都是编译期报错。完整可跑示例见 [AutumnDataController](autumn-data-jdbc-spring-boot-starter-using/src/main/java/xyz/wewin/autumn/data/using/demo/controller/AutumnDataController.java)（CRUD、派生查询、派生排序 + 分页、`@Query` 的 VO 投影与写操作），`GET /products/wire` 直接回实现类名，用来确认拿到的不是代理。
+
 动态表 CRUD（表可以运行期才建，建完不重启直接读写）：
 
 ```java
@@ -177,11 +179,82 @@ curl http://localhost:8080/metadata/rows/1
 响应除分页字段外回显编译后的 `sql`（只含标识符与 `?`）与实参 `args`。新增按请求体里出现的列 INSERT，
 更新按请求体里出现的列 UPDATE，没提的列保持库里原值；更复杂的联表 / 函数条件写在 `meta-data-custom/xml` 自定义语句里。
 
+静态仓储线（有实体类、列在编译期定死）的入口是 `/products`，表 `demo_product` 由应用启动时幂等建好并灌三条种子
+（模块下 `sql/demo-product-schema.sql` + `spring.sql.init`，按 `file:` 读，不进 jar / native 镜像），不需要先跑学生选课那套脚本：
+
+```bash
+curl http://localhost:8080/products/wire                          # 实现类名 + 是否编译期产物（不是 $Proxy）
+curl http://localhost:8080/products                               # findAll，按主键顺序
+curl 'http://localhost:8080/products/page?page=0&size=2'           # 分页 + 总数
+curl http://localhost:8080/products/1                             # findById（无行回 404）
+curl http://localhost:8080/products/by-sku/SKU-1002                # 派生查询 findBySku
+curl http://localhost:8080/products/status/1                       # 派生查询 findByStatusOrderByPriceDesc
+curl 'http://localhost:8080/products/status/1/page?page=0&size=1'  # 派生条件 + 排序 + 分页
+curl 'http://localhost:8080/products/summaries?status=1'           # @Query + record VO，只查 sku/name/price
+curl -X POST http://localhost:8080/products \
+     -H 'Content-Type: application/json' -d '{"sku":"SKU-2001","name":"新品","price":88.80,"stock":3}'
+curl -X PUT http://localhost:8080/products/3 \
+     -H 'Content-Type: application/json' \
+     -d '{"sku":"SKU-1003","name":"显示器支架 Pro","price":159.00,"stock":5,"status":1}'   # 整行覆盖
+curl -X POST 'http://localhost:8080/products/1/stock?delta=-2'      # 一条 UPDATE 改库存
+curl -X DELETE http://localhost:8080/products/by-sku/SKU-2001       # 派生删除，返回受影响行数
+```
+
+同一条表结构上，静态线与动态线可以并排验证：`/products/*` 走编译期 SQL，`/metadata/*` 走运行期解释的
+XML 语句 / 条件构造器，两者共用容器里同一个 `Dialect`。
+
+## 自定义资产模板
+
+想加自己的 XML 语句或手写 MetaClass 定义时，不用从空白开始猜格式——示例模块把两份能直接复制的模板
+随 classpath 发出来（同时被 `CustomTemplateAssetsTest` 守着，语法写坏会先在这里失败）：
+
+| 资产 | 位置 | 说明 |
+| --- | --- | --- |
+| 手写语句 XML | [meta-data-custom/xml/example-default/DEMO_ORDER.xml](autumn-data-jdbc-spring-boot-starter-using/src/main/resources/meta-data-custom/xml/example-default/DEMO_ORDER.xml) | `#{}` / `${}`、`<if>/<where>/<trim>/<foreach>/<choose>/<sql>/<include>/<resultMap>`、`changed('col')`、覆盖同 id 默认语句的写法全在里面 |
+| MetaClass 定义 JSON | [meta-data-custom/class/example-default/DEMO_ORDER.json](autumn-data-jdbc-spring-boot-starter-using/src/main/resources/meta-data-custom/class/example-default/DEMO_ORDER.json) | 一份 JSON = 一个类定义：`name`/`namespace`/`properties[].type|jdbcType|primaryKey|autoIncrement`，只写想改的键，其余以数据库为准 |
+
+用法：
+
+1. 复制到自己的自定义根（默认 `meta-data-custom`，classpath 下的 `meta-data-custom` 也行），把文件名改成目标表名；
+2. 默认命名空间放 `xml/{表名}.xml`、`class/{包路径}/{表名}.json`；业务命名空间放到对应的 `{命名空间}-default/` 子目录；
+3. 自定义文件框架只读不写，读优先级在生成的 `meta-data/` 之前；同 id 时自定义语句覆盖生成的默认七条；
+4. 这两份模板本身是「语法示例」：`example-default` 命名空间 + `demo_order` 表只存在于测试脚本里，示例主应用不会调用它们。
+
+### native 下脚本与自定义目录走文件系统，不进镜像
+
+建表 / 种子脚本、手写语句 XML、MetaClass 定义都属于「会改的运行时资产」，没必要打进 jar 或 native 镜像：
+
+- `spring.sql.init.schema-locations=file:./sql/demo-product-schema.sql` —— 脚本在模块的 `sql/` 目录，
+  改 DDL 不用重编译，也不用给 native-image 登记资源；工作目录能看到 `sql/` 即可（`mvn spring-boot:run`
+  在模块目录跑，native 可执行文件放在模块目录跑）。
+- 动态层的自定义根本来就走文件系统优先：`custom-directory` 约定链是
+  `/opt/meta-data-custom` → 工程内 `meta-data-custom` → `classpath:meta-data-custom`，
+  只有最后一档才依赖打包；native 下把目录放在工作目录旁（或 `/opt`）就能被读到。
+
+这也把 native 的构建产物和运行期资产分开了：镜像是纯代码，脚本/语句定义随部署改。
+实测框架侧 hint 已覆盖 `meta-data-custom/**`，所以 classpath 里那两份模板在 native 下也能被
+`/metadata/custom/statements` 读到——把建表脚本外置不是「不登记就读不到」，而是为了让「改 DDL 不重编译」成立。
+（Spring Framework 7 已移除 `@ImportRuntimeHints`；真要把自己的资源打进镜像，得在
+`META-INF/spring/aot.factories` 里声明 `RuntimeHintsRegistrar` —— 本项目不需要。）
+
 ## 构建
 
 ```bash
 ./mvnw -B clean install          # 或本机 Maven（需 JDK 25）
 ```
+
+Native Image（Windows 下需 VS C++ 生成工具；`-Pnative` 只影响显式加 profile 的构建）：
+
+```bash
+mvnw -Pnative package -pl autumn-data-jdbc-spring-boot-starter-using -am -DskipTests
+cd autumn-data-jdbc-spring-boot-starter-using && ./target/autumn-data-using.exe   # 工作目录要能看到 sql/
+```
+
+实测（Windows 11 + GraalVM 25.0.4.1.1，native-image 本体约 10 分钟）：镜像 101.8 MiB，
+**冷启动 0.248 秒**；`/products/wire` 回的是编译期生成的 `ProductRepositoryImpl`（不是 `$Proxy`），
+`/products` 派生查询与分页、`POST /products` 自增键回填、`@Query` 的 VO 投影与 UPDATE、
+`/metadata/schema`、`/metadata/rows/{id}`、`/metadata/custom/statements` 全部 200。
+即静态线零反射零代理、动态线运行期解释，两条线在同一个 native 进程里并存。
 
 方言矩阵默认跳过，给了库地址才会连真库跑（不给参数时那 16 个用例计入 `Skipped`，构建照常成功）：
 
@@ -203,12 +276,13 @@ curl http://localhost:8080/metadata/rows/1
 - HikariCP 由 starter / 使用方提供，核心 JDBC 模块只依赖 `javax.sql.DataSource`
 - MyBatis 式 XML 方言由 `autumn-data-common` 解析成同一棵 AST：静态实体编译期生成 Java，动态表运行期解释
 - MySQL / MariaDB / TiDB / OceanBase、PostgreSQL、H2 / Default 方言：标识符引号、参数化分页、逻辑删除字面量按方言生成；**MySQL 与 PostgreSQL 另有连真库的方言矩阵**（自增键回填、驱动元数据、条件树、分页语序、逻辑删除、批量写入），见 [docs/dialect-matrix.md](docs/dialect-matrix.md)
-- GraalVM Native Image：common 自带资源 / 反射配置，APT 为生成的仓储实现类写 `reflect-config.json`，Spring AOT hints 补齐 `meta-data-custom` 下的 XML / JSON、仓储清单与 XML `resultType` 类型
+- GraalVM Native Image：common 自带资源 / 反射配置，APT 为生成的仓储实现类写 `reflect-config.json`，Spring AOT hints 补齐 `meta-data-custom` 下的 XML / JSON、仓储清单与 XML `resultType` 类型；`-Pnative` 走 `process-aot` + `--no-fallback`，示例模块的静态线与动态线在 native 下都跑同一套端点（`/products/*` 与 `/metadata/*`）
 
 ## 文档
 
 - [动态表 CRUD 完整设计与 API](docs/meta-dynamic-crud.md)
 - [完整 JSON / XML 示例](docs/examples/meta-data-custom)
+- [可复制的自定义资产模板](autumn-data-jdbc-spring-boot-starter-using/src/main/resources/meta-data-custom)
 - [Spring Data 派生查询规范](docs/spring-data-derived-query.md)
 - [依赖分层实证对照](docs/dependency-layering.md)
 - [MySQL / PostgreSQL 方言真实矩阵](docs/dialect-matrix.md)

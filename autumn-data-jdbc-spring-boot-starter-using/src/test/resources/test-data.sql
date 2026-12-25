@@ -15,3 +15,11 @@ INSERT INTO meta_student (id, name, amount, qty, created_at) VALUES
     (1, '张三', 88.50, 3, CURRENT_TIMESTAMP),
     (2, '李四', 92.00, 4, CURRENT_TIMESTAMP);
 ALTER TABLE meta_student ALTER COLUMN id RESTART WITH 100;
+
+-- demo_product 种子：静态仓储线（AutumnDataControllerTest）按价格降序 / 状态过滤断言
+DELETE FROM demo_product;
+INSERT INTO demo_product (id, sku, name, price, stock, status, created_at) VALUES
+    (1, 'SKU-1001', '机械键盘', 399.00, 20, 1, CURRENT_TIMESTAMP),
+    (2, 'SKU-1002', '人体工学鼠标', 199.00, 50, 1, CURRENT_TIMESTAMP),
+    (3, 'SKU-1003', '显示器支架', 129.00, 0, 0, CURRENT_TIMESTAMP);
+ALTER TABLE demo_product ALTER COLUMN id RESTART WITH 100;
