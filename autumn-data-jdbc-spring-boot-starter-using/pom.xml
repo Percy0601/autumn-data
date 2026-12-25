@@ -18,6 +18,15 @@
 
 		<!-- GraalVM Native Image（仅 -Pnative 生效）；插件版本由根 POM 的 native-build-tools-plugin.version 维护 -->
 		<native.image.name>autumn-data-using</native.image.name>
+		<!--
+			native-image 构建的两口大锅，脚本 scripts/build-native.sh 用 -D 覆盖：
+			- native.image.xmx：宿主 JVM 堆上限，普通机器 16g 够用；64G 大内存机器给 24g 以上能少一轮 GC。
+			- native.image.parallelism：native-image 并行线程数，默认 4；笔记本上给 2 就不会全核 100%、90℃。
+			注意本模块自己写了 buildArgs，会整体覆盖 pluginManagement 里的同名配置，
+			所以 parallelism 这一项必须写在本模块的 buildArgs 里，只写在根 POM 不生效。
+		-->
+		<native.image.xmx>16g</native.image.xmx>
+		<native.image.parallelism>4</native.image.parallelism>
 	</properties>
 
 	<dependencies>
@@ -224,12 +233,18 @@
 							<metadataRepository>
 								<enabled>true</enabled>
 							</metadataRepository>
+							<!-- 宿主 JVM 参数：插件会自动加 -J 前缀，实际传的是 -J-Xmx${native.image.xmx} -->
+							<jvmArgs>
+								<jvmArg>-Xmx${native.image.xmx}</jvmArg>
+							</jvmArgs>
 							<buildArgs>
 								<!-- 不允许回退到 JVM 模式：缺 hint 就让构建失败，别打包一个跑不起来的镜像 -->
 								<buildArg>--no-fallback</buildArg>
 								<buildArg>-H:+ReportExceptionStackTraces</buildArg>
 								<!-- AOT 模式开关：Boot 只有看到这个系统属性才会用构建期生成的应用上下文 -->
 								<buildArg>-Dspring.aot.enabled=true</buildArg>
+								<!-- 并行度：不是 Maven 的 -T，是 native-image 自己的编译线程数 -->
+								<buildArg>--parallelism=${native.image.parallelism}</buildArg>
 							</buildArgs>
 						</configuration>
 						<executions>

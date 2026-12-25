@@ -1,4 +1,12 @@
-# 本地 H2 服务脚本
+# 本地脚本
+
+| 脚本 | 用途 |
+| --- | --- |
+| `start-h2.bat` / `start-h2.sh` | 本地 H2 服务启动（TCP + MySQL 兼容模式） |
+| `stop-h2.bat` / `stop-h2.sh` | 本地 H2 服务停止 |
+| `build-native.sh` | 构建 `autumn-data-using` 的 GraalVM native 镜像，顺带把 native-image 的 CPU 与内存管住 |
+
+## H2 服务
 
 本地联调用的 H2 服务端启停脚本，Windows 与 Linux 各一套，逻辑一致：
 
@@ -76,3 +84,39 @@ spring.datasource.password=123456
 对应做法：先 `H2_PASSWORD=123456 H2_DATABASES="autumn_security autumn_report" start-h2.bat`（或 `.sh`）把库按
 MySQL 模式建出来，再 `mvn spring-boot:run -Dspring-boot.run.profiles=demo`。
 建库 SQL 见 [../db/README.md](../db/README.md)。
+
+## GraalVM Native Image 构建（build-native.sh）
+
+`build-native.sh` 就是 README 里那条 `mvn -Pnative package -pl ... -am -DskipTests`，额外把 native-image
+的两个资源开关提出来，避免笔记本被它吃满：
+
+| 环境变量 | 默认 | 说明 |
+| --- | --- | --- |
+| `NATIVE_IMAGE_XMX` | `24g` | native-image 宿主 JVM 堆上限（`-J-Xmx`），大内存机器多给能少一轮 GC |
+| `NATIVE_IMAGE_PARALLELISM` | `2` | native-image 并行线程数（`--parallelism`），不是 Maven 的 `-T` |
+| `MODULE` | `autumn-data-jdbc-spring-boot-starter-using` | 要构建的模块 |
+| `CHECK_ONLY` | `0` | `1` = 只探测 GraalVM / Maven / Xcode，不构建 |
+| `FORCE_UPDATE` | `0` | `1` = Maven 加 `-U` |
+| `RUN_AFTER` | `0` | `1` = 构建成功后前台运行镜像 |
+| `GRAALVM_HOME` / `JAVA_HOME` | 自动探测 | 指向含 `bin/native-image` 的 JDK（macOS 上 bundle 根目录也行） |
+
+```bash
+./scripts/build-native.sh                                   # 24g 堆 + 2 线程
+NATIVE_IMAGE_PARALLELISM=1 ./scripts/build-native.sh         # 更凉，更慢
+NATIVE_IMAGE_XMX=12g ./scripts/build-native.sh               # 小内存机器
+CHECK_ONLY=1 ./scripts/build-native.sh                       # 只查工具链
+```
+
+实测（macOS + GraalVM 25.0.1，2 线程 24g 堆）：native-image 本体 3 分 40 秒，峰值 RSS 约 4.8GB，
+CPU 平均负载约 3.2（对比默认按 16 核铺满、全核 100% 的 90℃）；产物
+`autumn-data-jdbc-spring-boot-starter-using/target/autumn-data-using` 约 105MB。
+
+两个默认值写在 `autumn-data-jdbc-spring-boot-starter-using/pom.xml` 的
+`native.image.xmx` / `native.image.parallelism`（16g / 4），脚本用 `-D` 覆盖；直接敲 mvn 也生效。
+注意该模块自己写了 `buildArgs`，会整体覆盖 `pluginManagement` 里的同名配置，所以并行度必须写在该模块里。
+
+运行镜像前先起 H2（`./scripts/start-h2.sh`），工作目录要在模块下，`target/sql` 由构建复制好：
+
+```bash
+cd autumn-data-jdbc-spring-boot-starter-using && ./target/autumn-data-using
+```
