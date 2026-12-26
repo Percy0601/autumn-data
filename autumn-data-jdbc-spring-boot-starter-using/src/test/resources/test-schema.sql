@@ -26,3 +26,19 @@ CREATE TABLE IF NOT EXISTS demo_product (
     created_at TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT uk_demo_product_sku UNIQUE (sku)
 );
+
+-- 聚合保存 / 级联删除示例（AggregateCascadeTest）：客户是根，订单是聚合内子实体。
+-- 子表 item_name 故意 NOT NULL：用来验证「子行插一半失败时整条聚合回滚」。
+CREATE TABLE IF NOT EXISTS demo_customer (
+    id    BIGINT       NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    name  VARCHAR(128) NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS demo_customer_order (
+    id          BIGINT       NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    customer_id BIGINT,
+    item_name   VARCHAR(128) NOT NULL,
+    quantity    INT          NOT NULL DEFAULT 0
+);
+
+CREATE INDEX IF NOT EXISTS idx_demo_customer_order_customer_id ON demo_customer_order (customer_id);

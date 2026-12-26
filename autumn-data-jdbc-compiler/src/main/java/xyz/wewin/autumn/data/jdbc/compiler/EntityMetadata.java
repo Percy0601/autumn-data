@@ -188,5 +188,56 @@ record EntityMetadata(String qualifiedName, String table, EntityMetadata.Column 
 		String targetIdColumn() {
 			return this.target.id().column();
 		}
+
+		/**
+		 * 是否参与写侧级联：只有一对多、且读侧会自动装配（{@code fetch ≠ LAZY}）的集合才算。
+		 *
+		 * <p>判定条件刻意与读侧装配范围一致：{@code fetch = LAZY} 的集合读出来是空的，
+		 * 若让它参与「先删后插」，一次「读—改—存」就会把库里真实存在的子行删掉且不再回填。
+		 * 因此 {@code LAZY} 同时退出读装配与写级联。</p>
+		 */
+		boolean writable() {
+			return !this.toOne && this.eager;
+		}
+
+		/** 子表 INSERT 语句键：{@code orders} → {@code ordersInsert}（新生子行，主键交给数据库生成）。 */
+		String insertStatementKey() {
+			return this.field + "Insert";
+		}
+
+		/** 带显式主键的子表 INSERT 语句键：{@code orders} → {@code ordersInsertWithId}（沿用集合里带回的主键）。 */
+		String insertWithIdKey() {
+			return this.field + "InsertWithId";
+		}
+
+		/** 按父主键删子行的语句键：{@code orders} → {@code ordersDeleteByParent}。 */
+		String deleteByParentKey() {
+			return this.field + "DeleteByParent";
+		}
+
+		/** 按父主键集合删子行的语句键：{@code orders} → {@code ordersDeleteByParentIds}。 */
+		String deleteByParentIdsKey() {
+			return this.field + "DeleteByParentIds";
+		}
+
+		/** 根表整体清空时删子行的语句键：{@code orders} → {@code ordersDeleteAll}。 */
+		String deleteAllKey() {
+			return this.field + "DeleteAll";
+		}
+
+		/** 生成的写侧级联方法名：{@code orders} → {@code associateOrders}。 */
+		String associateMethod() {
+			return "associate" + Character.toUpperCase(this.field.charAt(0)) + this.field.substring(1);
+		}
+
+		/** 子实体上映射到外键列的那个字段；没映射成字段时返回 {@code null}（INSERT 时外键单独占一列）。 */
+		Column targetForeignKeyColumn() {
+			for (Column column : this.target.columns()) {
+				if (column.column().equals(this.foreignKeyColumn)) {
+					return column;
+				}
+			}
+			return null;
+		}
 	}
 }

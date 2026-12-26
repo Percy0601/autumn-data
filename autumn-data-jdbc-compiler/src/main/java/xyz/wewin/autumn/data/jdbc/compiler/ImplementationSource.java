@@ -112,6 +112,14 @@ final class ImplementationSource {
 			return this.meta.associations().stream().filter(Association::eager).toList();
 		}
 
+		/**
+		 * 写侧级联的关联：{@code @OneToMany} 且 eager。范围与读侧装配严格一致 ——
+		 * 读得到的集合才是写回的全量视图，{@code fetch = LAZY} 的集合既不装配也不参与级联写。
+		 */
+		private List<Association> writableAssociations() {
+			return this.meta.associations().stream().filter(Association::writable).toList();
+		}
+
 		/** 实体是否存在可裁剪的列（主键与级联必需列之外）；全为必需列时不生成投影相关代码。 */
 		private boolean projectable() {
 			return this.meta.projectionEligible();
@@ -324,16 +332,14 @@ final class ImplementationSource {
 					findAllByIdBody()));
 			sb.append(method("long count()",
 					"return this.autumn.count(" + sqlConst(CrudSqlGenerator.COUNT) + ");"));
-			sb.append(method("void deleteById(" + this.id + " id)",
-					"this.autumn.update(" + sqlConst(CrudSqlGenerator.DELETE_BY_ID) + ", id);"));
+			sb.append(method("void deleteById(" + this.id + " id)", deleteByIdBody("id")));
 			sb.append(method("void delete(" + this.entity + " entity)",
 					"deleteById(entity." + this.meta.id().getter() + "());"));
 			sb.append(method("void deleteAllById(java.util.List<? extends " + this.id + "> ids)",
 					deleteAllByIdBody()));
 			sb.append(method("void deleteAll(java.util.List<? extends " + this.entity + "> entities)",
 					deleteAllBody()));
-			sb.append(method("void deleteAll()",
-					"this.autumn.update(" + sqlConst(CrudSqlGenerator.DELETE_ALL) + ");"));
+			sb.append(method("void deleteAll()", deleteAllRowsBody()));
 			for (int i = 0; i < this.queries.size(); i++) {
 				DerivedQuery query = this.queries.get(i);
 				String constName = queryConstNames.get(i);
@@ -344,6 +350,9 @@ final class ImplementationSource {
 						derivedBody(query, constName, selectConstName, countConstName, projectionConstName)));
 			}
 			sb.append(privateMethod("insert", "void", this.entity + " entity", insertBody()));
+			for (Association association : writableAssociations()) {
+				sb.append(associateMethod(association));
+			}
 			for (Association association : eagerAssociations()) {
 				sb.append(childRowMethod(association));
 				sb.append(association.toOne() ? attachToOneMethod(association) : attachMethod(association));
@@ -777,19 +786,92 @@ final class ImplementationSource {
 					String.join("\n", body));
 		}
 
+		/**
+		 * 写侧级联一个一对多集合（对齐 Spring Data JDBC 的聚合保存）：{@code replace = true}（已存在的聚合）
+		 * 先按外键删掉子行再整批重插，新聚合只插不删；子行永不下发 UPDATE。
+		 *
+		 * <p>集合为 {@code null} 视为「本次保存不涉及子行」，一行都不动；空集合才是「删光」。
+		 * 这条区分与本框架「没动过的列不进 UPDATE」的变更集语义一致，也避免半装配的实体误删数据。</p>
+		 */
+		private String associateMethod(Association association) {
+			String elementType = association.elementType();
+			Column foreignKey = association.targetForeignKeyColumn();
+			List<String> body = new ArrayList<>();
+			body.add(association.collectionType() + "<" + elementType + "> children = entity." + association.getter()
+					+ "();");
+			body.add("if (children == null) {");
+			body.add("\treturn;");
+			body.add("}");
+			body.add(this.meta.id().javaType() + " parentId = entity." + this.meta.id().getter() + "();");
+			body.add("if (replace) {");
+			body.add("\tthis.autumn.update(" + sqlConst(association.deleteByParentKey()) + ", parentId);");
+			body.add("}");
+			body.add("for (" + elementType + " child : children) {");
+			if (foreignKey != null) {
+				body.add("\tchild." + foreignKey.setter() + "(parentId);");
+			}
+			// 子行插入可能带生成键回填（多行），统一按循环体缩进
+			body.add("\t" + childInsertCall(association).replace("\n", "\n\t"));
+			body.add("}");
+			return privateMethod(association.associateMethod(), "void", this.entity + " entity, boolean replace",
+					String.join("\n", body));
+		}
+
+		/**
+		 * 子行 INSERT：新生子行（主键为空）交给数据库生成主键并回填；集合里带回主键的子行走显式主键插入，
+		 * 保证「删后重插」不改变子行主键。
+		 */
+		private String childInsertCall(Association association) {
+			Column childId = association.target().id();
+			List<String> arguments = new ArrayList<>();
+			for (Column column : association.target().insertColumns()) {
+				arguments.add("child." + column.getter() + "()");
+			}
+			// 子实体没把外键映射成字段时，外键列没有对应的 getter，值由父主键补在参数末尾
+			if (association.targetForeignKeyColumn() == null) {
+				arguments.add("parentId");
+			}
+			String argumentsText = arguments.isEmpty() ? "" : ", " + String.join(", ", arguments);
+			String sql = sqlConst(association.insertStatementKey());
+			if (!childId.generated()) {
+				return "this.autumn.update(" + sql + argumentsText + ");";
+			}
+			String assign = assignGeneratedKey(childId, "child", "childKey");
+			String insertNew = "java.lang.Number childKey = this.autumn.insertReturningKey(" + sql + ", \""
+					+ childId.column() + "\"" + argumentsText + ");\n"
+					+ (assign == null ? "" : "if (childKey != null) {\n\t" + assign + "\n}");
+			return "if (child." + childId.getter() + "() == null) {\n\t" + insertNew.replace("\n", "\n\t") + "\n}"
+					+ "\nelse {\n\tthis.autumn.update(" + sqlConst(association.insertWithIdKey()) + ", child."
+					+ childId.getter() + "()" + argumentsText + ");\n}";
+		}
+
 		private String constructor() {
 			return "\tpublic " + this.implSimpleName + "(" + AUTUMN_JDBC + " autumn) {\n"
 					+ "\t\tthis.autumn = autumn;\n" + "\t}\n\n";
 		}
 
-		/** 自增主键实体的判定：主键为空即新行，走 INSERT 并回填生成键。 */
+		/**
+		 * 聚合保存（对齐 Spring Data JDBC）：新聚合插入根再插子行；已存在的聚合更新根、按外键删掉子行再整批重插。
+		 * 子行永不下发 UPDATE。所有语句在 {@code inTransaction} 里，根与子行要么全成要么全回滚。
+		 */
 		private String saveBody() {
 			String update = updateCall();
+			StringBuilder sb = new StringBuilder("return this.autumn.inTransaction(() -> {\n");
+			sb.append("\tboolean created = false;\n");
 			if (this.meta.id().generated()) {
-				return "if (entity." + this.meta.id().getter() + "() == null) {\n" + "\tinsert(entity);\n"
-						+ "}\nelse {\n\t" + update + "\n}\nreturn entity;";
+				sb.append("\tif (entity.").append(this.meta.id().getter()).append("() == null) {\n")
+					.append("\t\tinsert(entity);\n\t\tcreated = true;\n\t}\n")
+					.append("\telse {\n\t\t").append(update).append("\n\t}\n");
 			}
-			return "if (" + trimUpdate(update) + " == 0) {\n" + "\tinsert(entity);\n" + "}\nreturn entity;";
+			else {
+				sb.append("\tif (").append(trimUpdate(update)).append(" == 0) {\n")
+					.append("\t\tinsert(entity);\n\t\tcreated = true;\n\t}\n");
+			}
+			for (Association association : writableAssociations()) {
+				sb.append("\t").append(association.associateMethod()).append("(entity, !created);\n");
+			}
+			sb.append("\treturn entity;\n});");
+			return sb.toString();
 		}
 
 		private String updateCall() {
@@ -806,6 +888,11 @@ final class ImplementationSource {
 		 * 主键非自增的实体无法从数据库取键，只能逐条 upsert。
 		 */
 		private String saveAllBody() {
+			// 带子行的聚合没有「一条语句批量写」的形态：子行要按外键删除并逐条重插，退回逐聚合 save
+			if (!writableAssociations().isEmpty()) {
+				return "java.util.List<S> saved = new java.util.ArrayList<>(entities.size());\n"
+						+ "for (S entity : entities) {\n" + "\tsaved.add(save(entity));\n" + "}\n" + "return saved;";
+			}
 			if (!this.meta.id().generated()) {
 				return "java.util.List<S> saved = new java.util.ArrayList<>(entities.size());\n"
 						+ "for (S entity : entities) {\n" + "\tsaved.add(save(entity));\n" + "}\n" + "return saved;";
@@ -891,18 +978,63 @@ final class ImplementationSource {
 			return "if (ids.isEmpty()) {\n" + "\treturn java.util.List.of();\n" + "}\n" + loaded(query);
 		}
 
-		private String deleteAllByIdBody() {
-			return "if (!ids.isEmpty()) {\n" + "\tthis.autumn.update(" + SQL_HELPER + ".inClause("
-					+ sqlConst(CrudSqlGenerator.DELETE_BY_IDS) + ", ids.size()), ids.toArray());\n" + "}";
+		/**
+		 * 删根行前先按同一外键删子行（对齐 Spring Data JDBC 的整聚合删除）。
+		 * 没有可写关联时仍是原来那条单语句。
+		 */
+		private String deleteByIdBody(String idExpression) {
+			String deleteRoot = "this.autumn.update(" + sqlConst(CrudSqlGenerator.DELETE_BY_ID) + ", " + idExpression
+					+ ");";
+			if (writableAssociations().isEmpty()) {
+				return deleteRoot;
+			}
+			StringBuilder sb = new StringBuilder("this.autumn.inTransaction(() -> {\n");
+			for (Association association : writableAssociations()) {
+				sb.append("\tthis.autumn.update(").append(sqlConst(association.deleteByParentKey())).append(", ")
+					.append(idExpression).append(");\n");
+			}
+			return sb.append("\t").append(deleteRoot).append("\n});").toString();
 		}
 
-		/** 批量删：一条 {@code IN} 语句，不再逐行 DELETE。 */
+		private String deleteAllByIdBody() {
+			return "if (ids.isEmpty()) {\n" + "\treturn;\n" + "}\n" + deleteByIdsBody("ids");
+		}
+
+		/** 批量删：子行与根行各一条 {@code IN} 语句，包在同一事务里；没有可写关联时保持单条语句。 */
+		private String deleteByIdsBody(String ids) {
+			String deleteRoot = "this.autumn.update(" + SQL_HELPER + ".inClause("
+					+ sqlConst(CrudSqlGenerator.DELETE_BY_IDS) + ", " + ids + ".size()), " + ids + ".toArray());";
+			if (writableAssociations().isEmpty()) {
+				return deleteRoot;
+			}
+			StringBuilder sb = new StringBuilder("this.autumn.inTransaction(() -> {\n");
+			for (Association association : writableAssociations()) {
+				sb.append("\tthis.autumn.update(").append(SQL_HELPER).append(".inClause(")
+					.append(sqlConst(association.deleteByParentIdsKey())).append(", ").append(ids).append(".size()), ")
+					.append(ids).append(".toArray());\n");
+			}
+			return sb.append("\t").append(deleteRoot).append("\n});").toString();
+		}
+
+		/** 批量删：先把主键收成一个列表，再走与 {@link #deleteByIdsBody(String)} 同一条级联路径。 */
 		private String deleteAllBody() {
 			return "if (entities.isEmpty()) {\n" + "\treturn;\n" + "}\n"
 					+ "java.util.List<Object> ids = new java.util.ArrayList<>(entities.size());\n"
 					+ "for (" + this.entity + " entity : entities) {\n" + "\tids.add(entity." + this.meta.id().getter()
-					+ "());\n" + "}\n" + "this.autumn.update(" + SQL_HELPER + ".inClause("
-					+ sqlConst(CrudSqlGenerator.DELETE_BY_IDS) + ", ids.size()), ids.toArray());";
+					+ "());\n" + "}\n" + deleteByIdsBody("ids");
+		}
+
+		/** 清空整表：子行用子查询框定（子表可能被多个聚合根共用），再清根表；同一事务内。 */
+		private String deleteAllRowsBody() {
+			String deleteRoot = "this.autumn.update(" + sqlConst(CrudSqlGenerator.DELETE_ALL) + ");";
+			if (writableAssociations().isEmpty()) {
+				return deleteRoot;
+			}
+			StringBuilder sb = new StringBuilder("this.autumn.inTransaction(() -> {\n");
+			for (Association association : writableAssociations()) {
+				sb.append("\tthis.autumn.update(").append(sqlConst(association.deleteAllKey())).append(");\n");
+			}
+			return sb.append("\t").append(deleteRoot).append("\n});").toString();
 		}
 
 		private String insertBody() {
@@ -927,14 +1059,19 @@ final class ImplementationSource {
 
 		/** 把数据库生成键写回实体主键；无法转换的主键类型返回 {@code null}，保留原值。 */
 		private String assignGeneratedKey(String target, String keyExpression) {
-			String number = switch (this.meta.id().javaType()) {
+			return assignGeneratedKey(this.meta.id(), target, keyExpression);
+		}
+
+		/** 根实体与子实体共用的生成键回填：按列自己的 Java 类型选转换方式。 */
+		private static String assignGeneratedKey(Column idColumn, String target, String keyExpression) {
+			String number = switch (idColumn.javaType()) {
 				case "long", "java.lang.Long" -> keyExpression + ".longValue()";
 				case "int", "java.lang.Integer" -> keyExpression + ".intValue()";
 				case "short", "java.lang.Short" -> keyExpression + ".shortValue()";
 				case "java.math.BigInteger" -> "java.math.BigInteger.valueOf(" + keyExpression + ".longValue())";
 				default -> null;
 			};
-			return (number == null) ? null : target + "." + this.meta.id().setter() + "(" + number + ");";
+			return (number == null) ? null : target + "." + idColumn.setter() + "(" + number + ");";
 		}
 
 		private String valueArguments(List<Column> columns) {

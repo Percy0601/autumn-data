@@ -475,6 +475,52 @@ class AutoRepositoryProcessorTests {
 	}
 
 	@Test
+	void generatesAggregateCascadeSaveAndCascadeDelete(@TempDir Path dir) throws Exception {
+		Compilation result = compile(dir, List.of(new Source("demo/Order.java", ORDER_ENTITY),
+				new Source("demo/Customer.java", ASSOCIATION_ENTITY),
+				new Source("demo/CustomerRepository.java", ASSOCIATION_REPO)));
+		assertThat(result.errorMessages()).isEmpty();
+
+		String source = Files.readString(dir.resolve("gen/demo/CustomerRepositoryImpl.java"));
+		// 子表写语句：外键被映射成字段时只为业务列留占位，未映射时外键单独占一列
+		assertThat(source).contains(
+				"private static final String SQL_ORDERS_INSERT = \"INSERT INTO demo_order (user_id, memo) VALUES (?, ?)\"");
+		assertThat(source).contains("private static final String SQL_ORDERS_INSERT_WITH_ID"
+				+ " = \"INSERT INTO demo_order (id, user_id, memo) VALUES (?, ?, ?)\"");
+		assertThat(source).contains("private static final String SQL_BY_OWNER_INSERT"
+				+ " = \"INSERT INTO demo_order (user_id, memo, owner_id) VALUES (?, ?, ?)\"");
+		assertThat(source).contains(
+				"private static final String SQL_ORDERS_DELETE_BY_PARENT = \"DELETE FROM demo_order WHERE user_id = ?\"");
+		assertThat(source).contains(
+				"private static final String SQL_ORDERS_DELETE_BY_PARENT_IDS = \"DELETE FROM demo_order WHERE user_id IN (:ids)\"");
+		// 整表清空用子查询框定范围，不直接 DELETE 子表
+		assertThat(source).contains("private static final String SQL_ORDERS_DELETE_ALL"
+				+ " = \"DELETE FROM demo_order WHERE user_id IN (SELECT id FROM demo_user)\"");
+		// fetch = LAZY 既不装配也不参与写侧级联
+		assertThat(source).doesNotContain("SQL_LAZY_ORDERS_INSERT");
+
+		// 保存：整条聚合包在一个事务里，先根后子；已存在的聚合才「先删后插」
+		assertThat(source).contains("return this.autumn.inTransaction(() -> {");
+		assertThat(source).contains("associateOrders(entity, !created);");
+		assertThat(source).contains("private void associateOrders(demo.Customer entity, boolean replace)");
+		assertThat(source).contains("if (replace) {");
+		assertThat(source).contains("this.autumn.update(SQL_ORDERS_DELETE_BY_PARENT, parentId);");
+		// 子孙行不带 id 时取数据库生成键，带回 id 时显式主键插入（删后重插主键不变）
+		assertThat(source).contains("if (child.getId() == null) {");
+		assertThat(source).contains("this.autumn.update(SQL_ORDERS_INSERT_WITH_ID, child.getId(), child.getUserId(), child.getMemo());");
+		// 集合为 null 表示本次不动子行
+		assertThat(source).contains("if (children == null) {");
+		// 有子行的聚合退回逐聚合保存，不再走一条语句的批量写
+		assertThat(source).doesNotContain("this.autumn.batchInsertReturningKeys");
+
+		// 删除：删根行前先按同一外键删子行
+		assertThat(source).contains("this.autumn.update(SQL_ORDERS_DELETE_BY_PARENT, id);");
+		assertThat(source).contains(
+				"this.autumn.update(xyz.wewin.autumn.data.jdbc.sql.Sql.inClause(SQL_ORDERS_DELETE_BY_PARENT_IDS, ids.size()), ids.toArray());");
+		assertThat(source).contains("this.autumn.update(SQL_ORDERS_DELETE_ALL);");
+	}
+
+	@Test
 	void generatesManyToOneLoadingWithSecondStatement(@TempDir Path dir) throws Exception {
 		Compilation result = compile(dir, List.of(new Source("demo/Address.java", ADDRESS_ENTITY),
 				new Source("demo/User.java", MANY_TO_ONE_ENTITY), new Source("demo/UserRepository.java",

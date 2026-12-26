@@ -64,6 +64,30 @@ public interface OrderRepository extends CrudRepository<Order, Long> {
 
 接口不写实现：处理器在编译期生成 `OrderRepositoryImpl`（SQL 全部内联成 `private static final String` 常量、行映射是直接 `rs.getXxx` + setter 调用），并在 `META-INF/autumn-data/repositories` 登记，starter 的 `RepositoryRegistrar` 启动时把它注册成 Bean，构造器直接注入即可。方法名写错列、参数个数对不上都是编译期报错。完整可跑示例见 [AutumnDataController](autumn-data-jdbc-spring-boot-starter-using/src/main/java/xyz/wewin/autumn/data/using/demo/controller/AutumnDataController.java)（CRUD、派生查询、派生排序 + 分页、`@Query` 的 VO 投影与写操作），`GET /products/wire` 直接回实现类名，用来确认拿到的不是代理。
 
+## 聚合保存与级联删除
+
+聚合边界由 `@OneToMany` 决定：一个聚合根加上它的子实体，一次 `save` 整条写、一次 `delete` 整条删，语义与 Spring Data JDBC 一致（子行不派发 `UPDATE`，改动靠「整批删掉再重插」生效）。
+
+| 操作 | 生成的 SQL 序列 |
+| --- | --- |
+| `save` 新聚合 | `INSERT` 根 → 回填主键 → 每个子行一条 `INSERT` |
+| `save` 已存在聚合 | `UPDATE` 根 → `DELETE FROM 子表 WHERE fk = ?` → 子行全部重新 `INSERT` |
+| `deleteById` / `delete` | `DELETE FROM 子表 WHERE fk = ?` → `DELETE FROM 根表 WHERE id = ?` |
+| `deleteAllById` / `deleteAll(实体列表)` | 子表、根表各一条 `IN` |
+| `deleteAll()` | `DELETE FROM 子表 WHERE fk IN (SELECT 主键 FROM 根表)` → `DELETE FROM 根表` |
+
+几条硬约定：
+
+- **子行永不下发 `UPDATE`**：子表上的触发器、`DEFAULT`、审计列会在重插时重走一遍，业务侧要知道这个代价；子行主键沿用集合里带回的值（显式主键插入），不会因为重插而漂移。
+- **集合为 `null` ≠ 空集合**：`null` 表示本次保存不涉及子行（一行都不动），空集合才是「删光」。半装配的实体不会误删数据，与「改过的列才进 UPDATE」的变更集语义一致。
+- **`fetch = LAZY` 的集合既不装配、也不参与写**：读不到的东西不会被写回去，避免「读—改—存」把子行整批删空。只有一对多、且 eager 的集合才是写侧级联的范围。
+- **整条聚合在一个事务里**：`AutumnJdbc.inTransaction` 自己 `begin/commit/rollback`；已在 Spring `@Transactional` 或外层 `Autumn.begin()` 里时只是加入既有事务，不会提前提交。
+- **`@ManyToOne` 不级联写**：父表上的外键列照常写，对方聚合要自己 `save`（跨聚合就是跨聚合）。
+- **派生删除与 `@Query` 删除不级联**：那两条是显式 SQL，语义由语句本身决定——与 Spring Data JDBC 对自定义查询的处理一致。
+- 子表最好**不要**再挂 `ON DELETE CASCADE` 之外的第二套级联（触发器、外键级联都可留作兜底），级联删子行由框架发 `DELETE`，换库行为一致。
+
+可跑验证见 [AggregateCascadeTest](autumn-data-jdbc-spring-boot-starter-using/src/test/java/xyz/wewin/autumn/data/using/AggregateCascadeTest.java)（新聚合插入、更新整批替换、`null` 集合不动子行、空集合删光、删根级联、整表清空、子行插入失败整条聚合回滚）。
+
 动态表 CRUD（表可以运行期才建，建完不重启直接读写）：
 
 ```java
@@ -108,6 +132,7 @@ Page<MetaClass> found = MetaMapper.findPage("meta_student", criteria, Pageable.o
 ## 事务与连接
 
 - `AutumnJdbc` 的每个公开方法声明一次数据访问边界：嵌套调用只在最外层归还连接，分页的两条语句、批量各分块共用同一条连接。
+- 复合写用 `AutumnJdbc.inTransaction(...)` 把多条语句收在一个事务里（聚合保存、级联删除都是它）；已在事务中时直接执行，由最外层提交/回滚。
 - Spring 下 `SpringConnectionSource` 复用 `DataSourceUtils` 绑定的连接；事务边界由业务层 `@Transactional` / `TransactionTemplate` 提供。starter 在 Boot 的事务自动配置被排除时补一个 `JdbcTransactionManager` 兜底；已有任意 `TransactionManager` 时完全退让。
 - 静态仓储与动态 `MetaMapper` 共用容器里的同一个 `Dialect` Bean，`autumn.data.jdbc.dialect` 对两条线同时生效；接管多池模式下默认池名以 `autumn.data.meta.default-pool-name` 为准。
 - 无 Spring 时用 `Autumn.begin()/commit()/rollback()/close()`；同一个 `Autumn` 实例的多个仓储共享当前线程的连接源，显式事务不会被单次操作边界提前归还。

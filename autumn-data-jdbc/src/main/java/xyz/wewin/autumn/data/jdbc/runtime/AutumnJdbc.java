@@ -45,6 +45,70 @@ public class AutumnJdbc {
 		return this.dialect;
 	}
 
+	/**
+	 * 事务内执行一次复合写：聚合保存（根 + 子行）与级联删除都从这里收口，多条语句要么全成、要么全回滚。
+	 *
+	 * <p>已在事务中（Spring {@code @Transactional} 或外层 {@link #inTransaction}）时直接执行、不重复提交，
+	 * 由最外层决定提交/回滚；否则本方法自己 {@code begin/commit/rollback}。核心零 Spring：
+	 * Spring 环境下 {@code SpringConnectionSource} 把「已在 Spring 事务中」报成
+	 * {@link ConnectionSource#isTransactionActive()}，因此带 {@code @Transactional} 的业务方法里
+	 * 生成的代码只是加入既有事务。</p>
+	 */
+	public <T> T inTransaction(Supplier<T> action) {
+		if (this.connectionSource.isTransactionActive()) {
+			return action.get();
+		}
+		this.connectionSource.beginOperation();
+		Throwable failure = null;
+		try {
+			this.connectionSource.begin();
+			T result = action.get();
+			this.connectionSource.commit();
+			return result;
+		}
+		catch (RuntimeException | Error ex) {
+			failure = ex;
+			rollbackQuietly(ex);
+			throw ex;
+		}
+		catch (SQLException ex) {
+			failure = ex;
+			rollbackQuietly(ex);
+			throw new SqlException("transaction failed", ex);
+		}
+		finally {
+			try {
+				this.connectionSource.endOperation();
+			}
+			catch (SQLException ex) {
+				if (failure != null) {
+					failure.addSuppressed(ex);
+				}
+				else {
+					throw new SqlException("failed to release connection", ex);
+				}
+			}
+		}
+	}
+
+	/** 无返回值的复合写：级联删除这类只有副作用的事务体用这个重载。 */
+	public void inTransaction(Runnable action) {
+		inTransaction(() -> {
+			action.run();
+			return null;
+		});
+	}
+
+	/** 回滚本身失败不再顶掉原始异常，挂到 suppressed 上交给调用方。 */
+	private void rollbackQuietly(Throwable failure) {
+		try {
+			this.connectionSource.rollback();
+		}
+		catch (SQLException | RuntimeException ex) {
+			failure.addSuppressed(ex);
+		}
+	}
+
 	public <T> List<T> query(String sql, RowMapper<T> mapper, Object... args) {
 		return inOperation(() -> {
 			try (PreparedStatement ps = prepare(sql, args); ResultSet rs = ps.executeQuery()) {

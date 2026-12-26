@@ -100,8 +100,42 @@ final class CrudSqlGenerator {
 			}
 			statements.put(association.statementKey(),
 					association.toOne() ? childByIdStatement(association) : childStatement(association));
+			if (association.writable()) {
+				putChildWrites(statements, entity, association);
+			}
 		}
 		return statements;
+	}
+
+	/**
+	 * 写侧级联的子表语句：一条 INSERT 与三条按外键删（单主键、主键集合、整表）。
+	 *
+	 * <p>语义对齐 Spring Data JDBC 的聚合保存：子行<b>不派发 UPDATE</b>，更新聚合时按外键整批删掉再重插，
+	 * 因此子行的当前值只由「父对象上的集合」决定。删除根行前先按同一外键删子行，避免外键约束挡住删根、
+	 * 也避免留下孤儿行。</p>
+	 */
+	private static void putChildWrites(Map<String, String> statements, EntityMetadata parent, Association association) {
+		EntityMetadata child = association.target();
+		String foreignKey = association.foreignKeyColumn();
+		List<Column> columns = child.insertColumns();
+		// 子实体自己把外键映射成了列时，值直接来自该字段，不再多带一列参数
+		boolean mapsForeignKey = association.targetForeignKeyColumn() != null;
+		String insertColumns = columnList(columns) + (mapsForeignKey ? "" : ", " + foreignKey);
+		int parameters = columns.size() + (mapsForeignKey ? 0 : 1);
+		statements.put(association.insertStatementKey(),
+				"INSERT INTO " + child.table() + " (" + insertColumns + ") VALUES (" + marks(parameters) + ")");
+		if (child.id().generated()) {
+			// 已存在的子行（集合里带回了主键）走显式主键插入：删后重插时主键不变，外部引用不会断
+			statements.put(association.insertWithIdKey(), "INSERT INTO " + child.table() + " ("
+					+ child.id().column() + ", " + insertColumns + ") VALUES (" + marks(parameters + 1) + ")");
+		}
+		statements.put(association.deleteByParentKey(),
+				"DELETE FROM " + child.table() + " WHERE " + foreignKey + " = ?");
+		statements.put(association.deleteByParentIdsKey(),
+				"DELETE FROM " + child.table() + " WHERE " + foreignKey + " IN (" + IN_MARKER + ")");
+		// 整表清空时用子查询框定范围，而不是 DELETE FROM 子表：同一张子表可能被多个聚合根共用
+		statements.put(association.deleteAllKey(), "DELETE FROM " + child.table() + " WHERE " + foreignKey + " IN (SELECT "
+				+ parent.id().column() + " FROM " + parent.table() + ")");
 	}
 
 	/**
