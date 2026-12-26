@@ -1,0 +1,47 @@
+<Slide style={{ width: 1280, height: 720, padding: 60, background: '#FFFFFF', fontFamily: 'Microsoft YaHei', eaFontFamily: 'Microsoft YaHei', flexDirection: 'column' }}>
+  <Box style={{ height: 24, flexDirection: 'row', justifyContent: 'space-between' }}>
+    <Text style={{ fontSize: 14, color: '#5C769E' }}>01 · 定位与选型</Text>
+    <Text style={{ fontSize: 14, color: '#5C769E' }}>autumn-data</Text>
+  </Box>
+  <Box style={{ height: 1, background: '#C9DCF5', marginTop: 8 }} />
+  <Text style={{ fontSize: 36, fontWeight: 'bold', color: '#12377F', marginTop: 24, lineHeight: 1.2 }}>
+    静态表要编译期安全，动态表要运行期弹性
+  </Text>
+
+  <Box style={{ marginTop: 24, height: 440, flexDirection: 'column', justifyContent: 'space-between' }}>
+    <Box style={{ flexDirection: 'row', padding: '8px 16px', background: '#E0ECFA' }}>
+      <Text style={{ fontSize: 16, fontWeight: 'bold', color: '#12377F', width: 240 }}>框架</Text>
+      <Text style={{ fontSize: 16, fontWeight: 'bold', color: '#12377F', width: 440 }}>擅长</Text>
+      <Text style={{ fontSize: 16, fontWeight: 'bold', color: '#12377F', flex: 1 }}>在本项目场景下的缺口</Text>
+    </Box>
+
+    <Box style={{ flexDirection: 'row', padding: '16px', borderBottom: '1px solid #C9DCF5', alignItems: 'flex-start' }}>
+      <Text style={{ fontSize: 20, fontWeight: 'bold', color: '#12377F', width: 240 }}>Spring Data JDBC</Text>
+      <Text style={{ fontSize: 18, color: '#12377F', width: 440, lineHeight: 1.5 }}>接口派生查询、聚合根与级联写，开发体验好</Text>
+      <Text style={{ fontSize: 18, color: '#5C769E', flex: 1, lineHeight: 1.5 }}>方法名解析在启动期反射完成；复杂 SQL 要切到 @Query，运行期建表无法承接</Text>
+    </Box>
+
+    <Box style={{ flexDirection: 'row', padding: '16px', borderBottom: '1px solid #C9DCF5', alignItems: 'flex-start' }}>
+      <Text style={{ fontSize: 20, fontWeight: 'bold', color: '#12377F', width: 240 }}>MyBatis</Text>
+      <Text style={{ fontSize: 18, color: '#12377F', width: 440, lineHeight: 1.5 }}>XML 动态 SQL 表达力最强，生态与工具链成熟</Text>
+      <Text style={{ fontSize: 18, color: '#5C769E', flex: 1, lineHeight: 1.5 }}>接口、语句、ResultMap 三处同步维护；运行期反射与代理，表结构变化要改文件</Text>
+    </Box>
+
+    <Box style={{ flexDirection: 'row', padding: '16px', borderBottom: '1px solid #C9DCF5', alignItems: 'flex-start' }}>
+      <Text style={{ fontSize: 20, fontWeight: 'bold', color: '#175EEC', width: 240 }}>autumn-data</Text>
+      <Text style={{ fontSize: 18, color: '#12377F', width: 440, lineHeight: 1.5 }}>Spring Data 式接口 + MyBatis 式 XML，双轨分工</Text>
+      <Text style={{ fontSize: 18, color: '#5C769E', flex: 1, lineHeight: 1.5 }}>编译期生成静态实现；动态表按表结构懒加载解释 XML，零运行期 javac</Text>
+    </Box>
+
+    <Box style={{ background: '#175EEC', padding: '18px 24px' }}>
+      <Text style={{ fontSize: 20, fontWeight: 'bold', color: '#FFFFFF' }}>
+        结论：把编译期能定的 SQL 全部编译掉，把运行期才有的表结构留给元数据解释
+      </Text>
+    </Box>
+  </Box>
+
+  <Box style={{ position: 'absolute', left: 60, right: 60, top: 670, flexDirection: 'row', justifyContent: 'space-between' }}>
+    <Text style={{ fontSize: 14, color: '#5C769E' }}>Spring Data JDBC 4.1 / MyBatis 3.5–3.6 对照</Text>
+    <Text style={{ fontSize: 14, color: '#5C769E' }}>04 / 21</Text>
+  </Box>
+</Slide>

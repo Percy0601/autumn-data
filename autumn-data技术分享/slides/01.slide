@@ -1,0 +1,22 @@
+<Slide style={{ width: 1280, height: 720, padding: 60, background: '#0C2050', fontFamily: 'Microsoft YaHei', eaFontFamily: 'Microsoft YaHei', flexDirection: 'column', justifyContent: 'space-between' }}>
+  <Box style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}>
+    <Box style={{ width: 40, height: 4, background: '#175EEC' }} />
+    <Text style={{ fontSize: 16, color: '#8FBDF5', letterSpacing: 2 }}>JAVA DATA ACCESS · 技术分享</Text>
+  </Box>
+
+  <Box style={{ flexDirection: 'column', gap: 24 }}>
+    <Text style={{ fontSize: 88, fontWeight: 'bold', color: '#FFFFFF', lineHeight: 1.1 }}>autumn-data</Text>
+    <Text style={{ fontSize: 36, fontWeight: 'bold', color: '#8FBDF5', lineHeight: 1.25 }}>
+      编译期静态仓储 + 运行期动态表 CRUD
+    </Text>
+    <Box style={{ width: 680, height: 1, background: '#175EEC', marginTop: 8 }} />
+    <Text style={{ fontSize: 20, color: '#C9DCF5', lineHeight: 1.6 }}>
+      零反射代理 · 核心零 Spring 运行期依赖 · 一套 XML AST 贯通静态与动态
+    </Text>
+  </Box>
+
+  <Box style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end' }}>
+    <Text style={{ fontSize: 16, color: '#8FBDF5' }}>对标 Spring Data JDBC / MyBatis</Text>
+    <Text style={{ fontSize: 16, color: '#8FBDF5' }}>1.1.0-SNAPSHOT · JDK 25</Text>
+  </Box>
+</Slide>

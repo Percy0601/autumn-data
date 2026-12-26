@@ -1,0 +1,49 @@
+<Slide style={{ width: 1280, height: 720, padding: 60, background: '#FFFFFF', fontFamily: 'Microsoft YaHei', eaFontFamily: 'Microsoft YaHei', flexDirection: 'column' }}>
+  <Box style={{ height: 24, flexDirection: 'row', justifyContent: 'space-between' }}>
+    <Text style={{ fontSize: 14, color: '#5C769E' }}>04 · 落地建议</Text>
+    <Text style={{ fontSize: 14, color: '#5C769E' }}>autumn-data</Text>
+  </Box>
+  <Box style={{ height: 1, background: '#C9DCF5', marginTop: 8 }} />
+  <Text style={{ fontSize: 36, fontWeight: 'bold', color: '#12377F', marginTop: 24, lineHeight: 1.2 }}>
+    按表结构是否运行期变化来选线
+  </Text>
+
+  <Box style={{ marginTop: 24, height: 440, flexDirection: 'column', justifyContent: 'space-between' }}>
+    <Box style={{ height: 232, flexDirection: 'column', justifyContent: 'space-between' }}>
+      <Box style={{ flexDirection: 'row', gap: 20, paddingBottom: 12, borderBottom: '1px solid #C9DCF5' }}>
+        <Text style={{ fontSize: 26, fontWeight: 'bold', color: '#175EEC', width: 56 }}>01</Text>
+        <Box style={{ flex: 1, gap: 4 }}>
+          <Text style={{ fontSize: 20, fontWeight: 'bold', color: '#12377F' }}>编译期定死的表 → 静态线</Text>
+          <Text style={{ fontSize: 17, color: '#5C769E' }}>用 @AutumnRepository 与派生查询，把列校验、SQL 内联、行映射全部前移到编译期</Text>
+        </Box>
+      </Box>
+      <Box style={{ flexDirection: 'row', gap: 20, paddingBottom: 12, borderBottom: '1px solid #C9DCF5' }}>
+        <Text style={{ fontSize: 26, fontWeight: 'bold', color: '#175EEC', width: 56 }}>02</Text>
+        <Box style={{ flex: 1, gap: 4 }}>
+          <Text style={{ fontSize: 20, fontWeight: 'bold', color: '#12377F' }}>运行期设计的表 → 动态线</Text>
+          <Text style={{ fontSize: 17, color: '#5C769E' }}>用 MetaMapper + MetaCriteria 承接表单与基础资料；联表 / 函数写 meta-data-custom/xml</Text>
+        </Box>
+      </Box>
+      <Box style={{ flexDirection: 'row', gap: 20 }}>
+        <Text style={{ fontSize: 26, fontWeight: 'bold', color: '#5C769E', width: 56 }}>03</Text>
+        <Box style={{ flex: 1, gap: 4 }}>
+          <Text style={{ fontSize: 20, fontWeight: 'bold', color: '#12377F' }}>重度复杂 SQL → 仍用 MyBatis</Text>
+          <Text style={{ fontSize: 17, color: '#5C769E' }}>依赖成熟插件生态与复杂结果映射时不必强换；两条线也可在同一应用里并存</Text>
+        </Box>
+      </Box>
+    </Box>
+
+    <Box style={{ height: 176, background: '#E0ECFA', borderRadius: 8, padding: '16px 24px', flexDirection: 'column', justifyContent: 'space-between' }}>
+      <Text style={{ fontSize: 18, fontWeight: 'bold', color: '#12377F' }}>本地跑通示例（JDK 25+）</Text>
+      <Text style={{ fontSize: 16, color: '#12377F', fontFamily: 'Microsoft YaHei', eaFontFamily: 'Microsoft YaHei' }}>./mvnw -B clean install</Text>
+      <Text style={{ fontSize: 16, color: '#12377F', fontFamily: 'Microsoft YaHei', eaFontFamily: 'Microsoft YaHei' }}>./mvnw spring-boot:run -pl autumn-data-jdbc-spring-boot-starter-using</Text>
+      <Text style={{ fontSize: 16, color: '#12377F', fontFamily: 'Microsoft YaHei', eaFontFamily: 'Microsoft YaHei' }}>curl http://localhost:8080/products/wire         # 确认生成类，不是 $Proxy</Text>
+      <Text style={{ fontSize: 16, color: '#12377F', fontFamily: 'Microsoft YaHei', eaFontFamily: 'Microsoft YaHei' }}>curl http://localhost:8080/metadata/schema      # 查看运行期表结构</Text>
+    </Box>
+  </Box>
+
+  <Box style={{ position: 'absolute', left: 60, right: 60, top: 670, flexDirection: 'row', justifyContent: 'space-between' }}>
+    <Text style={{ fontSize: 14, color: '#5C769E' }}>发布坐标：xyz.we-win.autumn:autumn-data-bom:1.0.0-RELEASE</Text>
+    <Text style={{ fontSize: 14, color: '#5C769E' }}>20 / 21</Text>
+  </Box>
+</Slide>

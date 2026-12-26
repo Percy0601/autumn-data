@@ -1,0 +1,49 @@
+<Slide style={{ width: 1280, height: 720, padding: 60, background: '#FFFFFF', fontFamily: 'Microsoft YaHei', eaFontFamily: 'Microsoft YaHei', flexDirection: 'column' }}>
+  <Box style={{ height: 24, flexDirection: 'row', justifyContent: 'space-between' }}>
+    <Text style={{ fontSize: 14, color: '#5C769E' }}>02 · 静态仓储</Text>
+    <Text style={{ fontSize: 14, color: '#5C769E' }}>autumn-data</Text>
+  </Box>
+  <Box style={{ height: 1, background: '#C9DCF5', marginTop: 8 }} />
+  <Text style={{ fontSize: 36, fontWeight: 'bold', color: '#12377F', marginTop: 24, lineHeight: 1.2 }}>
+    静态线把 SQL 与行映射全部编译进生成类
+  </Text>
+
+  <Box style={{ marginTop: 24, height: 440, flexDirection: 'row', gap: 40 }}>
+    <Box style={{ width: 560, flexDirection: 'column', justifyContent: 'space-between' }}>
+      <Box style={{ gap: 8, paddingBottom: 16, borderBottom: '1px solid #C9DCF5' }}>
+        <Text style={{ fontSize: 22, fontWeight: 'bold', color: '#175EEC' }}>派生查询</Text>
+        <Text style={{ fontSize: 18, color: '#12377F', lineHeight: 1.5 }}>find / count / exists / delete 前缀；Between、Like 家族、In、IgnoreCase、Distinct、First / Top N、OrderBy；多层关联条件展开为 EXISTS 相关子查询</Text>
+      </Box>
+      <Box style={{ gap: 8, paddingBottom: 16, borderBottom: '1px solid #C9DCF5' }}>
+        <Text style={{ fontSize: 22, fontWeight: 'bold', color: '#175EEC' }}>VO / DTO 投影</Text>
+        <Text style={{ fontSize: 18, color: '#12377F', lineHeight: 1.5 }}>record 或 setter 类，派生查询只 SELECT VO 需要的列；@Query 手写 JOIN / GROUP BY 按结果集列标签映射，不做接口动态代理</Text>
+      </Box>
+      <Box style={{ gap: 8 }}>
+        <Text style={{ fontSize: 22, fontWeight: 'bold', color: '#175EEC' }}>聚合保存与级联删除</Text>
+        <Text style={{ fontSize: 18, color: '#12377F', lineHeight: 1.5 }}>@OneToMany 整条写、整条删；子行不派发 UPDATE，null 集合不动子行，空集合删光；复合写统一由 inTransaction 收口</Text>
+      </Box>
+    </Box>
+
+    <Box style={{ width: 1, background: '#C9DCF5' }} />
+
+    <Box style={{ flex: 1, flexDirection: 'column', justifyContent: 'space-between' }}>
+      <Box style={{ gap: 8, paddingBottom: 16, borderBottom: '1px solid #C9DCF5' }}>
+        <Text style={{ fontSize: 22, fontWeight: 'bold', color: '#175EEC' }}>分页与排序</Text>
+        <Text style={{ fontSize: 18, color: '#12377F', lineHeight: 1.5 }}>Page&lt;T&gt; + Pageable：ORDER BY 列名由编译期内联，运行期只传页码与页大小；总数走同一 WHERE 的 COUNT(*) 常量</Text>
+      </Box>
+      <Box style={{ gap: 8, paddingBottom: 16, borderBottom: '1px solid #C9DCF5' }}>
+        <Text style={{ fontSize: 22, fontWeight: 'bold', color: '#175EEC' }}>关联加载：两条语句，非 JOIN</Text>
+        <Text style={{ fontSize: 18, color: '#12377F', lineHeight: 1.5 }}>一对多按父主键 IN 子表外键分组写回集合；多对一按父外键 IN 子表主键挂回单值，受 FetchPolicy.associationLimit 截断</Text>
+      </Box>
+      <Box style={{ gap: 8 }}>
+        <Text style={{ fontSize: 22, fontWeight: 'bold', color: '#175EEC' }}>方言与事务</Text>
+        <Text style={{ fontSize: 18, color: '#12377F', lineHeight: 1.5 }}>MySQL / PostgreSQL / H2 / Default；-Aautumn.data.jdbc.dialect 开启标识符引号；无 Spring 用 Autumn.begin()，Spring 下自动加入 @Transactional</Text>
+      </Box>
+    </Box>
+  </Box>
+
+  <Box style={{ position: 'absolute', left: 60, right: 60, top: 670, flexDirection: 'row', justifyContent: 'space-between' }}>
+    <Text style={{ fontSize: 14, color: '#5C769E' }}>规范与实现状态：docs/spring-data-derived-query.md</Text>
+    <Text style={{ fontSize: 14, color: '#5C769E' }}>09 / 21</Text>
+  </Box>
+</Slide>

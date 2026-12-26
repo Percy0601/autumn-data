@@ -1,0 +1,57 @@
+<Slide style={{ width: 1280, height: 720, padding: 60, background: '#FFFFFF', fontFamily: 'Microsoft YaHei', eaFontFamily: 'Microsoft YaHei', flexDirection: 'column' }}>
+  <Box style={{ height: 24, flexDirection: 'row', justifyContent: 'space-between' }}>
+    <Text style={{ fontSize: 14, color: '#5C769E' }}>01 · 定位与选型</Text>
+    <Text style={{ fontSize: 14, color: '#5C769E' }}>autumn-data</Text>
+  </Box>
+  <Box style={{ height: 1, background: '#C9DCF5', marginTop: 8 }} />
+  <Text style={{ fontSize: 36, fontWeight: 'bold', color: '#12377F', marginTop: 24, lineHeight: 1.2 }}>
+    三条硬约束划清静态与动态的边界
+  </Text>
+
+  <Box style={{ marginTop: 24, height: 440, flexDirection: 'row', gap: 32 }}>
+    <Box style={{ width: 280, background: '#E0ECFA', borderRadius: 8, padding: 24, flexDirection: 'column', justifyContent: 'space-between' }}>
+      <Box style={{ flexDirection: 'column', gap: 12 }}>
+        <Text style={{ fontSize: 28, fontWeight: 'bold', color: '#12377F', lineHeight: 1.3 }}>共同纪律</Text>
+        <Text style={{ fontSize: 18, color: '#5C769E', lineHeight: 1.5 }}>静态线在编译期把活干完，动态线把重活推迟到首次访问</Text>
+      </Box>
+      <Text style={{ fontSize: 16, color: '#175EEC', fontWeight: 'bold' }}>ZERO PROXY · ZERO SPRING CORE</Text>
+    </Box>
+
+    <Box style={{ flex: 1, flexDirection: 'column', justifyContent: 'space-between' }}>
+      <Box style={{ flexDirection: 'row', gap: 20, paddingBottom: 16, borderBottom: '1px solid #C9DCF5' }}>
+        <Text style={{ fontSize: 28, fontWeight: 'bold', color: '#175EEC', width: 56 }}>01</Text>
+        <Box style={{ flex: 1, gap: 6 }}>
+          <Text style={{ fontSize: 22, fontWeight: 'bold', color: '#12377F' }}>零反射代理</Text>
+          <Text style={{ fontSize: 18, color: '#5C769E', lineHeight: 1.5 }}>生成类里直接 new 对象、直接调 setter，没有 JDK 动态代理与运行时注解扫描；/products/wire 返回的是 ProductRepositoryImpl</Text>
+        </Box>
+      </Box>
+
+      <Box style={{ flexDirection: 'row', gap: 20, paddingBottom: 16, borderBottom: '1px solid #C9DCF5' }}>
+        <Text style={{ fontSize: 28, fontWeight: 'bold', color: '#175EEC', width: 56 }}>02</Text>
+        <Box style={{ flex: 1, gap: 6 }}>
+          <Text style={{ fontSize: 22, fontWeight: 'bold', color: '#12377F' }}>核心零 Spring</Text>
+          <Text style={{ fontSize: 18, color: '#5C769E', lineHeight: 1.5 }}>核心只用 java.sql / javax.sql，自带 ConnectionSource 事务 SPI；Spring 只由 starter 以 DataSourceUtils 适配，Native Image 可构建</Text>
+        </Box>
+      </Box>
+
+      <Box style={{ flexDirection: 'row', gap: 20, paddingBottom: 16, borderBottom: '1px solid #C9DCF5' }}>
+        <Text style={{ fontSize: 28, fontWeight: 'bold', color: '#175EEC', width: 56 }}>03</Text>
+        <Box style={{ flex: 1, gap: 6 }}>
+          <Text style={{ fontSize: 22, fontWeight: 'bold', color: '#12377F' }}>有界 LRU 弹性</Text>
+          <Text style={{ fontSize: 18, color: '#5C769E', lineHeight: 1.5 }}>动态层所有按表 / 按池增长的容器都有上限（默认 10,000），自研 MetaCache / MetaLruCache，不引缓存库，无预加载</Text>
+        </Box>
+      </Box>
+
+      <Box style={{ background: '#F4F8FE', padding: '14px 20px', borderRadius: 8 }}>
+        <Text style={{ fontSize: 18, color: '#12377F', lineHeight: 1.5 }}>
+          职责边界：静态线服务列在编译期定死的实体；动态线服务低代码平台运行期设计出来的表单与基础资料
+        </Text>
+      </Box>
+    </Box>
+  </Box>
+
+  <Box style={{ position: 'absolute', left: 60, right: 60, top: 670, flexDirection: 'row', justifyContent: 'space-between' }}>
+    <Text style={{ fontSize: 14, color: '#5C769E' }}>实测：GraalVM Native Image 冷启动 0.248 秒，两条线同进程并存</Text>
+    <Text style={{ fontSize: 14, color: '#5C769E' }}>06 / 21</Text>
+  </Box>
+</Slide>

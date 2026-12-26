@@ -1,0 +1,54 @@
+<Slide style={{ width: 1280, height: 720, padding: 60, background: '#FFFFFF', fontFamily: 'Microsoft YaHei', eaFontFamily: 'Microsoft YaHei', flexDirection: 'column' }}>
+  <Box style={{ height: 24, flexDirection: 'row', justifyContent: 'space-between' }}>
+    <Text style={{ fontSize: 14, color: '#5C769E' }}>03 · 动态表</Text>
+    <Text style={{ fontSize: 14, color: '#5C769E' }}>autumn-data</Text>
+  </Box>
+  <Box style={{ height: 1, background: '#C9DCF5', marginTop: 8 }} />
+  <Text style={{ fontSize: 36, fontWeight: 'bold', color: '#12377F', marginTop: 24, lineHeight: 1.2 }}>
+    MetaClass 进出，条件构造器补上比较与分组
+  </Text>
+
+  <Box style={{ marginTop: 24, height: 440, flexDirection: 'column', justifyContent: 'space-between' }}>
+    <Box style={{ height: 312 }}>
+      <CodeBlock
+        code={`MetaMapper.install(dataSource);                  // 单数据源一行装配
+
+MetaClass order = MetaMapper.defaultClient().newEntity("form_order");
+order.set("order_no", "A001");
+MetaMapper.save(order);                          // 赋过值的列才进 INSERT
+
+MetaClass row = MetaMapper.findById("form_order", 1L).orElseThrow();
+BigDecimal amount = row.getBigDecimal("amount"); // 类型化读取
+
+MetaCriteria c = new MetaCriteria().ge("qty", 2).orderByDesc("qty");
+Page<MetaClass> page = MetaMapper.findPage("form_order", c, Pageable.of(0, 20));
+MetaMapper.of("read-pool", "erp").findList("form_order", c);  // 池定连接`}
+        language='java'
+        width={1160}
+        fontSize={13}
+        theme='github-dark'
+        macHeader={true}
+      />
+    </Box>
+
+    <Box style={{ height: 112, flexDirection: 'row', gap: 40, paddingTop: 8, borderTop: '1px solid #C9DCF5' }}>
+      <Box style={{ flex: 1, gap: 6 }}>
+        <Text style={{ fontSize: 17, fontWeight: 'bold', color: '#175EEC' }}>门面收敛</Text>
+        <Text style={{ fontSize: 15, color: '#12377F', lineHeight: 1.45 }}>读只有 findById / findOne / findList / findPage；总数即 findPage().total()</Text>
+      </Box>
+      <Box style={{ flex: 1, gap: 6 }}>
+        <Text style={{ fontSize: 17, fontWeight: 'bold', color: '#175EEC' }}>查询两条路</Text>
+        <Text style={{ fontSize: 15, color: '#12377F', lineHeight: 1.45 }}>参数实体 + XML &lt;if&gt; 做等值；MetaCriteria 做比较、模糊、IN、区间与分组</Text>
+      </Box>
+      <Box style={{ flex: 1, gap: 6 }}>
+        <Text style={{ fontSize: 17, fontWeight: 'bold', color: '#175EEC' }}>多池是退路</Text>
+        <Text style={{ fontSize: 15, color: '#12377F', lineHeight: 1.45 }}>of(池, 命名空间) 固定在调用边界不塞 ThreadLocal；Spring 事务只绑默认池</Text>
+      </Box>
+    </Box>
+  </Box>
+
+  <Box style={{ position: 'absolute', left: 60, right: 60, top: 670, flexDirection: 'row', justifyContent: 'space-between' }}>
+    <Text style={{ fontSize: 14, color: '#5C769E' }}>联表 / 函数 / 子查询写 meta-data-custom/xml，用 selectList / selectOne / selectPage 调用</Text>
+    <Text style={{ fontSize: 14, color: '#5C769E' }}>12 / 21</Text>
+  </Box>
+</Slide>

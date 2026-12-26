@@ -1,0 +1,45 @@
+<Slide style={{ width: 1280, height: 720, padding: 60, background: '#FFFFFF', fontFamily: 'Microsoft YaHei', eaFontFamily: 'Microsoft YaHei', flexDirection: 'column' }}>
+  <Box style={{ height: 24, flexDirection: 'row', justifyContent: 'space-between' }}>
+    <Text style={{ fontSize: 14, color: '#5C769E' }}>04 · 优点与代价</Text>
+    <Text style={{ fontSize: 14, color: '#5C769E' }}>autumn-data</Text>
+  </Box>
+  <Box style={{ height: 1, background: '#C9DCF5', marginTop: 8 }} />
+  <Text style={{ fontSize: 36, fontWeight: 'bold', color: '#12377F', marginTop: 24, lineHeight: 1.2 }}>
+    优点与代价：把边界摆在台面上
+  </Text>
+
+  <Box style={{ marginTop: 24, height: 440, flexDirection: 'column', justifyContent: 'space-between' }}>
+    <Box style={{ height: 356, flexDirection: 'row', gap: 40 }}>
+      <Box style={{ flex: 1, flexDirection: 'column', justifyContent: 'space-between' }}>
+        <Text style={{ fontSize: 22, fontWeight: 'bold', color: '#175EEC' }}>优点 · 5 条</Text>
+        <Text style={{ fontSize: 17, color: '#12377F', lineHeight: 1.4 }}>+ 编译期安全：错列名、错参数、错返回类型在编译期报错，不生成半成品</Text>
+        <Text style={{ fontSize: 17, color: '#12377F', lineHeight: 1.4 }}>+ 零反射代理：生成类直调，Native Image 冷启动实测 0.248 秒</Text>
+        <Text style={{ fontSize: 17, color: '#12377F', lineHeight: 1.4 }}>+ 核心零 Spring：可服务 Micronaut / Quarkus / 裸 JDBC 场景</Text>
+        <Text style={{ fontSize: 17, color: '#12377F', lineHeight: 1.4 }}>+ 一套方言与 XML AST：静态生成 SQL 与动态解释 XML 共享语法</Text>
+        <Text style={{ fontSize: 17, color: '#12377F', lineHeight: 1.4 }}>+ 动态表弹性：运行期建表不重启，有界 LRU，无运行期 javac</Text>
+      </Box>
+
+      <Box style={{ width: 1, background: '#C9DCF5' }} />
+
+      <Box style={{ flex: 1, flexDirection: 'column', justifyContent: 'space-between' }}>
+        <Text style={{ fontSize: 22, fontWeight: 'bold', color: '#0036D8' }}>代价 · 5 条</Text>
+        <Text style={{ fontSize: 17, color: '#12377F', lineHeight: 1.4 }}>− 生态与工具链：社区规模与 IDE / 插件支持不及两大主流框架</Text>
+        <Text style={{ fontSize: 17, color: '#12377F', lineHeight: 1.4 }}>− 方法名表达力：复杂 JOIN、子查询、函数需写 @Query 或自定义 XML</Text>
+        <Text style={{ fontSize: 17, color: '#12377F', lineHeight: 1.4 }}>− 聚合保存语义：子行整批删插，子表触发器与 DEFAULT 会重走一遍</Text>
+        <Text style={{ fontSize: 17, color: '#12377F', lineHeight: 1.4 }}>− 写入与读行开销：变更集维护拖慢写入；逐行建列索引吃掉映射优势</Text>
+        <Text style={{ fontSize: 17, color: '#12377F', lineHeight: 1.4 }}>− 使用门槛：JDK 25+；IDE 增量编译需打开 proc=full 并先 install 处理器</Text>
+      </Box>
+    </Box>
+
+    <Box style={{ background: '#175EEC', padding: '16px 24px' }}>
+      <Text style={{ fontSize: 19, fontWeight: 'bold', color: '#FFFFFF' }}>
+        结论：真实远端库一次往返 0.5–3ms，µs 级框架差异会被淹没；选型应看功能边界与可维护性
+      </Text>
+    </Box>
+  </Box>
+
+  <Box style={{ position: 'absolute', left: 60, right: 60, top: 670, flexDirection: 'row', justifyContent: 'space-between' }}>
+    <Text style={{ fontSize: 14, color: '#5C769E' }}>取舍依据：README、benchmark/README.md、dependency-layering.md</Text>
+    <Text style={{ fontSize: 14, color: '#5C769E' }}>19 / 21</Text>
+  </Box>
+</Slide>

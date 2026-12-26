@@ -1,0 +1,47 @@
+<Slide style={{ width: 1280, height: 720, padding: 60, background: '#FFFFFF', fontFamily: 'Microsoft YaHei', eaFontFamily: 'Microsoft YaHei', flexDirection: 'column' }}>
+  <Box style={{ height: 24, flexDirection: 'row', justifyContent: 'space-between' }}>
+    <Text style={{ fontSize: 14, color: '#5C769E' }}>03 · 实现原理 · 事务与连接</Text>
+    <Text style={{ fontSize: 14, color: '#5C769E' }}>autumn-data</Text>
+  </Box>
+  <Box style={{ height: 1, background: '#C9DCF5', marginTop: 8 }} />
+  <Text style={{ fontSize: 36, fontWeight: 'bold', color: '#12377F', marginTop: 24, lineHeight: 1.2 }}>
+    自有事务 SPI，Spring 只做一层适配
+  </Text>
+
+  <Box style={{ marginTop: 24, height: 440, flexDirection: 'column', justifyContent: 'space-between' }}>
+    <Box style={{ height: 64, background: '#E0ECFA', borderRadius: 8, padding: '14px 24px', flexDirection: 'column', justifyContent: 'center', gap: 4 }}>
+      <Text style={{ fontSize: 20, fontWeight: 'bold', color: '#12377F' }}>业务入口</Text>
+      <Text style={{ fontSize: 17, color: '#5C769E' }}>编译期生成的 &lt;Repo&gt;Impl  ·  MetaMapper 动态门面  ·  业务 @Transactional 或 Autumn.begin()</Text>
+    </Box>
+
+    <Box style={{ height: 80, border: '1px solid #175EEC', borderRadius: 8, padding: '14px 24px', flexDirection: 'column', justifyContent: 'center', gap: 4 }}>
+      <Text style={{ fontSize: 20, fontWeight: 'bold', color: '#175EEC' }}>AutumnJdbc · 运行期门面（只用 java.sql）</Text>
+      <Text style={{ fontSize: 17, color: '#5C769E' }}>query / queryOptional / queryLimited / page / count / update / insertReturningKey / batchUpdate / batchInsertReturningKeys / inTransaction</Text>
+    </Box>
+
+    <Box style={{ height: 156, flexDirection: 'row', gap: 16 }}>
+      <Box style={{ flex: 1, border: '1px solid #C9DCF5', borderRadius: 8, padding: 16, flexDirection: 'column', justifyContent: 'center', gap: 8 }}>
+        <Text style={{ fontSize: 19, fontWeight: 'bold', color: '#12377F' }}>ConnectionSource SPI · 无 Spring</Text>
+        <Text style={{ fontSize: 17, color: '#5C769E', lineHeight: 1.45 }}>JdbcConnectionSource 自管连接与 commit / rollback；Autumn.begin() / commit() / rollback() / close() 显式事务，单次操作只归还外层边界</Text>
+      </Box>
+      <Box style={{ flex: 1, border: '1px solid #C9DCF5', borderRadius: 8, padding: 16, flexDirection: 'column', justifyContent: 'center', gap: 8 }}>
+        <Text style={{ fontSize: 19, fontWeight: 'bold', color: '#12377F' }}>SpringConnectionSource · starter 适配</Text>
+        <Text style={{ fontSize: 17, color: '#5C769E', lineHeight: 1.45 }}>委托 DataSourceUtils 复用当前事务连接，自动加入 @Transactional；外包 PerThreadConnectionSource 隔离并发线程，关闭时归还连接</Text>
+      </Box>
+    </Box>
+
+    <Box style={{ height: 56, borderTop: '2px solid #C9DCF5', borderBottom: '2px solid #C9DCF5', padding: '12px 24px', flexDirection: 'column', justifyContent: 'center' }}>
+      <Text style={{ fontSize: 18, color: '#12377F' }}>javax.sql.DataSource（HikariCP 由 starter / 使用方提供） · 静态与动态共用同一个 Dialect Bean</Text>
+    </Box>
+
+    <Box style={{ height: 44, flexDirection: 'row', alignItems: 'center', gap: 16 }}>
+      <Box style={{ width: 4, height: 32, background: '#175EEC' }} />
+      <Text style={{ fontSize: 17, color: '#12377F' }}>分页两条语句、批量分块、聚合保存均共用同一连接；Native Image 下静态线与动态线在同一进程并存</Text>
+    </Box>
+  </Box>
+
+  <Box style={{ position: 'absolute', left: 60, right: 60, top: 670, flexDirection: 'row', justifyContent: 'space-between' }}>
+    <Text style={{ fontSize: 14, color: '#5C769E' }}>Starter 兜底：Boot 事务自动配置被排除时补 JdbcTransactionManager</Text>
+    <Text style={{ fontSize: 14, color: '#5C769E' }}>15 / 21</Text>
+  </Box>
+</Slide>

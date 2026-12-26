@@ -1,0 +1,67 @@
+<Slide style={{ width: 1280, height: 720, padding: 60, background: '#FFFFFF', fontFamily: 'Microsoft YaHei', eaFontFamily: 'Microsoft YaHei', flexDirection: 'column' }}>
+  <Box style={{ height: 24, flexDirection: 'row', justifyContent: 'space-between' }}>
+    <Text style={{ fontSize: 14, color: '#5C769E' }}>04 · 性能实证</Text>
+    <Text style={{ fontSize: 14, color: '#5C769E' }}>autumn-data</Text>
+  </Box>
+  <Box style={{ height: 1, background: '#C9DCF5', marginTop: 8 }} />
+  <Text style={{ fontSize: 36, fontWeight: 'bold', color: '#12377F', marginTop: 24, lineHeight: 1.2 }}>
+    历史基准：查询映射快约 2 倍，写入路径落后
+  </Text>
+
+  <Box style={{ marginTop: 24, height: 440, flexDirection: 'column', justifyContent: 'space-between' }}>
+    <Text style={{ fontSize: 18, fontWeight: 'bold', color: '#12377F' }}>100 行列表查询 · µs/op（越低越好，横轴从 0 起）</Text>
+
+    <Box style={{ height: 240, flexDirection: 'column', justifyContent: 'space-between' }}>
+      <Box style={{ height: 48, flexDirection: 'row', alignItems: 'center', gap: 16 }}>
+        <Text style={{ fontSize: 17, color: '#12377F', width: 220 }}>手写 JDBC（地板）</Text>
+        <Box style={{ width: 680, height: 32, flexDirection: 'row', alignItems: 'center' }}>
+          <Box style={{ width: 67, height: 28, background: '#8FBDF5', borderRadius: 4 }} />
+        </Box>
+        <Text style={{ fontSize: 18, fontWeight: 'bold', color: '#12377F', width: 120, textAlign: 'right' }}>6.86 µs</Text>
+      </Box>
+      <Box style={{ height: 48, flexDirection: 'row', alignItems: 'center', gap: 16 }}>
+        <Text style={{ fontSize: 17, fontWeight: 'bold', color: '#175EEC', width: 220 }}>meta CODE 档（历史）</Text>
+        <Box style={{ width: 680, height: 32, flexDirection: 'row', alignItems: 'center' }}>
+          <Box style={{ width: 258, height: 28, background: '#175EEC', borderRadius: 4 }} />
+        </Box>
+        <Text style={{ fontSize: 18, fontWeight: 'bold', color: '#175EEC', width: 120, textAlign: 'right' }}>26.36 µs</Text>
+      </Box>
+      <Box style={{ height: 48, flexDirection: 'row', alignItems: 'center', gap: 16 }}>
+        <Text style={{ fontSize: 17, color: '#12377F', width: 220 }}>MyBatis shared</Text>
+        <Box style={{ width: 680, height: 32, flexDirection: 'row', alignItems: 'center' }}>
+          <Box style={{ width: 554, height: 28, background: '#12377F', borderRadius: 4 }} />
+        </Box>
+        <Text style={{ fontSize: 18, fontWeight: 'bold', color: '#12377F', width: 120, textAlign: 'right' }}>56.54 µs</Text>
+      </Box>
+      <Box style={{ height: 48, flexDirection: 'row', alignItems: 'center', gap: 16 }}>
+        <Text style={{ fontSize: 17, color: '#5C769E', width: 220 }}>MyBatis per-call</Text>
+        <Box style={{ width: 680, height: 32, flexDirection: 'row', alignItems: 'center' }}>
+          <Box style={{ width: 680, height: 28, background: '#5C769E', borderRadius: 4 }} />
+        </Box>
+        <Text style={{ fontSize: 18, fontWeight: 'bold', color: '#5C769E', width: 120, textAlign: 'right' }}>69.42 µs</Text>
+      </Box>
+    </Box>
+
+    <Box style={{ height: 118, flexDirection: 'row', gap: 24, paddingTop: 12, borderTop: '1px solid #C9DCF5' }}>
+      <Box style={{ flex: 1, gap: 6 }}>
+        <Text style={{ fontSize: 28, fontWeight: 'bold', color: '#175EEC' }}>2.1×</Text>
+        <Text style={{ fontSize: 16, color: '#12377F', lineHeight: 1.45 }}>纯映射 30.84 vs 64.93 µs；省的是每行胶水与重复实例化</Text>
+      </Box>
+      <Box style={{ flex: 1, gap: 6 }}>
+        <Text style={{ fontSize: 28, fontWeight: 'bold', color: '#175EEC' }}>75%</Text>
+        <Text style={{ fontSize: 16, color: '#12377F', lineHeight: 1.45 }}>meta 逐行建列索引占自身映射成本；提到每结果集一次可放大优势</Text>
+      </Box>
+      <Box style={{ flex: 1, gap: 6 }}>
+        <Text style={{ fontSize: 28, fontWeight: 'bold', color: '#0036D8' }}>慢 26–38%</Text>
+        <Text style={{ fontSize: 16, color: '#12377F', lineHeight: 1.45 }}>写入路径反输：变更集维护成本高于 MyBatis 的 6 次反射 getter</Text>
+      </Box>
+    </Box>
+
+    <Text style={{ fontSize: 14, color: '#5C769E' }}>口径：H2 内存库、6 列、JMH 1.37、固定 P-core；历史 CODE/GENERIC 两档数据，当前统一 MetaClass 后需重测</Text>
+  </Box>
+
+  <Box style={{ position: 'absolute', left: 60, right: 60, top: 670, flexDirection: 'row', justifyContent: 'space-between' }}>
+    <Text style={{ fontSize: 14, color: '#5C769E' }}>原始数据与方法学：autumn-data-benchmark/README.md</Text>
+    <Text style={{ fontSize: 14, color: '#5C769E' }}>18 / 21</Text>
+  </Box>
+</Slide>

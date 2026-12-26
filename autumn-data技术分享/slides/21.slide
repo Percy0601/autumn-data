@@ -1,0 +1,18 @@
+<Slide style={{ width: 1280, height: 720, padding: 60, background: '#0C2050', fontFamily: 'Microsoft YaHei', eaFontFamily: 'Microsoft YaHei', flexDirection: 'column', justifyContent: 'space-between' }}>
+  <Box style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}>
+    <Box style={{ width: 40, height: 4, background: '#175EEC' }} />
+    <Text style={{ fontSize: 16, color: '#8FBDF5', letterSpacing: 2 }}>AUTUMN-DATA · 结束页</Text>
+  </Box>
+
+  <Box style={{ flexDirection: 'column', gap: 20 }}>
+    <Text style={{ fontSize: 112, fontWeight: 'bold', color: '#FFFFFF', lineHeight: 1.1 }}>Q &amp; A</Text>
+    <Text style={{ fontSize: 26, color: '#8FBDF5', lineHeight: 1.5 }}>
+      编译期定型的归生成类，运行期变化的归元数据
+    </Text>
+  </Box>
+
+  <Box style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end' }}>
+    <Text style={{ fontSize: 16, color: '#C9DCF5' }}>仓库：autumn-data · 1.1.0-SNAPSHOT · JDK 25+</Text>
+    <Text style={{ fontSize: 16, color: '#8FBDF5' }}>欢迎交流实现细节与选型取舍</Text>
+  </Box>
+</Slide>

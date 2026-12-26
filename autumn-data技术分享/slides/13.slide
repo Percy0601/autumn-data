@@ -1,0 +1,52 @@
+<Slide style={{ width: 1280, height: 720, padding: 60, background: '#FFFFFF', fontFamily: 'Microsoft YaHei', eaFontFamily: 'Microsoft YaHei', flexDirection: 'column' }}>
+  <Box style={{ height: 24, flexDirection: 'row', justifyContent: 'space-between' }}>
+    <Text style={{ fontSize: 14, color: '#5C769E' }}>03 · 动态表</Text>
+    <Text style={{ fontSize: 14, color: '#5C769E' }}>autumn-data</Text>
+  </Box>
+  <Box style={{ height: 1, background: '#C9DCF5', marginTop: 8 }} />
+  <Text style={{ fontSize: 36, fontWeight: 'bold', color: '#12377F', marginTop: 24, lineHeight: 1.2 }}>
+    一份 JSON 定义 + 两份 XML，语义全部外置
+  </Text>
+
+  <Box style={{ marginTop: 24, height: 440, flexDirection: 'row', gap: 32 }}>
+    <Box style={{ width: 260, background: '#E0ECFA', borderRadius: 8, padding: 24, flexDirection: 'column', justifyContent: 'space-between' }}>
+      <Box style={{ gap: 12 }}>
+        <Text style={{ fontSize: 28, fontWeight: 'bold', color: '#12377F', lineHeight: 1.3 }}>约定优于配置</Text>
+        <Text style={{ fontSize: 18, color: '#5C769E', lineHeight: 1.5 }}>生成根与自定义根结构同构，业务命名空间套 命名空间-default 子目录</Text>
+      </Box>
+      <Text style={{ fontSize: 16, color: '#175EEC', fontWeight: 'bold' }}>PATH 里没有数据源</Text>
+    </Box>
+
+    <Box style={{ flex: 1, flexDirection: 'column', justifyContent: 'space-between' }}>
+      <Box style={{ gap: 6, paddingBottom: 12, borderBottom: '1px solid #C9DCF5' }}>
+        <Text style={{ fontSize: 20, fontWeight: 'bold', color: '#175EEC' }}>JSON 类定义 · 手写优先</Text>
+        <Text style={{ fontSize: 18, color: '#12377F', lineHeight: 1.5 }}>
+          meta-data-custom/class/.../&#123;表名&#125;.json 定义 name / namespace / properties[].type|jdbcType|primaryKey|autoIncrement；定义优先、缺列由数据库补齐，读行按 type 经 MetaValueReader.asType 收口
+        </Text>
+      </Box>
+
+      <Box style={{ gap: 6, paddingBottom: 12, borderBottom: '1px solid #C9DCF5' }}>
+        <Text style={{ fontSize: 20, fontWeight: 'bold', color: '#175EEC' }}>唯一语句库 · 生成与手写分离</Text>
+        <Text style={{ fontSize: 18, color: '#12377F', lineHeight: 1.5 }}>
+          meta-data/xml/&#123;表名&#125;.xml 自动生成七条默认语句（findList / findPage / findOne / findById / save / update / delete），指纹变化整份重写；meta-data-custom/xml/&#123;表名&#125;.xml 框架只读，同 id 覆盖生成语句
+        </Text>
+      </Box>
+
+      <Box style={{ gap: 6 }}>
+        <Text style={{ fontSize: 20, fontWeight: 'bold', color: '#175EEC' }}>写入与删除语义</Text>
+        <Text style={{ fontSize: 18, color: '#12377F', lineHeight: 1.5 }}>
+          写入 = 实体变更集，靠 changed('col') 实现「显式置 NULL」与「这列没动」的区分；删除语义由 XML 的 delete 语句决定，有逻辑删除列默认逻辑删，否则物理删，可覆盖
+        </Text>
+      </Box>
+
+      <Box style={{ background: '#F4F8FE', padding: '12px 18px', borderRadius: 8 }}>
+        <Text style={{ fontSize: 16, color: '#12377F' }}>自定义根读链：/opt/meta-data-custom → 工程内 meta-data-custom → classpath；两张根链可配置多个目录</Text>
+      </Box>
+    </Box>
+  </Box>
+
+  <Box style={{ position: 'absolute', left: 60, right: 60, top: 670, flexDirection: 'row', justifyContent: 'space-between' }}>
+    <Text style={{ fontSize: 14, color: '#5C769E' }}>完整可复制示例：docs/examples/meta-data-custom/</Text>
+    <Text style={{ fontSize: 14, color: '#5C769E' }}>13 / 21</Text>
+  </Box>
+</Slide>

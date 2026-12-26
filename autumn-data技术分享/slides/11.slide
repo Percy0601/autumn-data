@@ -1,0 +1,5 @@
+<Slide style={{ width: 1280, height: 720, padding: 60, background: '#FFFFFF', fontFamily: 'Microsoft YaHei', eaFontFamily: 'Microsoft YaHei', flexDirection: 'column', justifyContent: 'center', alignItems: 'center' }}>
+  <Text style={{ fontSize: 140, fontWeight: 'bold', color: '#E0ECFA', lineHeight: 1 }}>03</Text>
+  <Text style={{ fontSize: 56, fontWeight: 'bold', color: '#12377F', marginTop: 8 }}>动态表：使用与原理</Text>
+  <Text style={{ fontSize: 20, color: '#5C769E', marginTop: 20 }}>运行期建表，不重启直接读写</Text>
+</Slide>

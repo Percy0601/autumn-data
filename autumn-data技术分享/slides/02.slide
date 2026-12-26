@@ -1,0 +1,31 @@
+<Slide style={{ width: 1280, height: 720, padding: 60, background: '#FFFFFF', fontFamily: 'Microsoft YaHei', eaFontFamily: 'Microsoft YaHei', flexDirection: 'column' }}>
+  <Box style={{ flexDirection: 'row', gap: 40, height: 600 }}>
+    <Box style={{ width: 320, flexDirection: 'column', justifyContent: 'flex-start' }}>
+      <Text style={{ fontSize: 56, fontWeight: 'bold', color: '#12377F', lineHeight: 1.15 }}>目录</Text>
+      <Text style={{ fontSize: 18, color: '#5C769E', letterSpacing: 3, marginTop: 12 }}>CONTENTS</Text>
+    </Box>
+
+    <Box style={{ flex: 1, flexDirection: 'column', justifyContent: 'center' }}>
+      <Box style={{ flexDirection: 'row', alignItems: 'center', padding: '20px 0', borderBottom: '1px solid #C9DCF5', gap: 28 }}>
+        <Text style={{ fontSize: 24, fontWeight: 'bold', color: '#175EEC', width: 64 }}>01</Text>
+        <Text style={{ fontSize: 24, fontWeight: 'bold', color: '#12377F', flex: 1 }}>定位与选型</Text>
+        <Text style={{ fontSize: 16, color: '#5C769E' }}>03</Text>
+      </Box>
+      <Box style={{ flexDirection: 'row', alignItems: 'center', padding: '20px 0', borderBottom: '1px solid #C9DCF5', gap: 28 }}>
+        <Text style={{ fontSize: 24, fontWeight: 'bold', color: '#175EEC', width: 64 }}>02</Text>
+        <Text style={{ fontSize: 24, fontWeight: 'bold', color: '#12377F', flex: 1 }}>静态仓储：使用与原理</Text>
+        <Text style={{ fontSize: 16, color: '#5C769E' }}>07</Text>
+      </Box>
+      <Box style={{ flexDirection: 'row', alignItems: 'center', padding: '20px 0', borderBottom: '1px solid #C9DCF5', gap: 28 }}>
+        <Text style={{ fontSize: 24, fontWeight: 'bold', color: '#175EEC', width: 64 }}>03</Text>
+        <Text style={{ fontSize: 24, fontWeight: 'bold', color: '#12377F', flex: 1 }}>动态表：使用与原理</Text>
+        <Text style={{ fontSize: 16, color: '#5C769E' }}>11</Text>
+      </Box>
+      <Box style={{ flexDirection: 'row', alignItems: 'center', padding: '20px 0', borderBottom: '1px solid #C9DCF5', gap: 28 }}>
+        <Text style={{ fontSize: 24, fontWeight: 'bold', color: '#175EEC', width: 64 }}>04</Text>
+        <Text style={{ fontSize: 24, fontWeight: 'bold', color: '#12377F', flex: 1 }}>对标、优缺点与落地</Text>
+        <Text style={{ fontSize: 16, color: '#5C769E' }}>16</Text>
+      </Box>
+    </Box>
+  </Box>
+</Slide>

@@ -1,0 +1,54 @@
+<Slide style={{ width: 1280, height: 720, padding: 60, background: '#FFFFFF', fontFamily: 'Microsoft YaHei', eaFontFamily: 'Microsoft YaHei', flexDirection: 'column' }}>
+  <Box style={{ height: 24, flexDirection: 'row', justifyContent: 'space-between' }}>
+    <Text style={{ fontSize: 14, color: '#5C769E' }}>03 · 动态表 · 实现原理</Text>
+    <Text style={{ fontSize: 14, color: '#5C769E' }}>autumn-data</Text>
+  </Box>
+  <Box style={{ height: 1, background: '#C9DCF5', marginTop: 8 }} />
+  <Text style={{ fontSize: 36, fontWeight: 'bold', color: '#12377F', marginTop: 24, lineHeight: 1.2 }}>
+    动态执行链：全部懒加载，重活推迟到首次访问
+  </Text>
+
+  <Box style={{ marginTop: 24, height: 440, flexDirection: 'column', justifyContent: 'space-between' }}>
+    <Box style={{ height: 142, flexDirection: 'row', gap: 22 }}>
+      <Box style={{ width: 372, border: '1px solid #C9DCF5', borderRadius: 8, padding: 14, gap: 6 }}>
+        <Text style={{ fontSize: 20, fontWeight: 'bold', color: '#175EEC' }}>01 · 表结构懒读</Text>
+        <Text style={{ fontSize: 16, color: '#12377F', lineHeight: 1.45 }}>首次访问表名才读 JDBC 元数据：列、类型、主键、自增，不启动时扫库</Text>
+      </Box>
+      <Box style={{ width: 372, border: '1px solid #C9DCF5', borderRadius: 8, padding: 14, gap: 6 }}>
+        <Text style={{ fontSize: 20, fontWeight: 'bold', color: '#175EEC' }}>02 · 定义叠加</Text>
+        <Text style={{ fontSize: 16, color: '#12377F', lineHeight: 1.45 }}>MetaModelStore 叠加手写 JSON 定义，定义优先、缺列库补齐，得到 MetaClass 形状</Text>
+      </Box>
+      <Box style={{ flex: 1, border: '1px solid #C9DCF5', borderRadius: 8, padding: 14, gap: 6 }}>
+        <Text style={{ fontSize: 20, fontWeight: 'bold', color: '#175EEC' }}>03 · 指纹生成 XML</Text>
+        <Text style={{ fontSize: 16, color: '#12377F', lineHeight: 1.45 }}>结构指纹变化才整份重写 auto 文件的七条默认语句，手写文件一字不改</Text>
+      </Box>
+    </Box>
+
+    <Box style={{ height: 142, flexDirection: 'row', gap: 22 }}>
+      <Box style={{ width: 372, border: '1px solid #C9DCF5', borderRadius: 8, padding: 14, gap: 6 }}>
+        <Text style={{ fontSize: 20, fontWeight: 'bold', color: '#175EEC' }}>04 · AST 解析</Text>
+        <Text style={{ fontSize: 16, color: '#12377F', lineHeight: 1.45 }}>MetaSqlFileStore 读 auto 与自定义文件，同 id 自定义覆盖，解析成 TemplateNode 树</Text>
+      </Box>
+      <Box style={{ width: 372, border: '1px solid #C9DCF5', borderRadius: 8, padding: 14, gap: 6 }}>
+        <Text style={{ fontSize: 20, fontWeight: 'bold', color: '#175EEC' }}>05 · 解释执行</Text>
+        <Text style={{ fontSize: 16, color: '#12377F', lineHeight: 1.45 }}>SqlTemplate 按 AST 渲染：#&#123;&#125; 绑定、$&#123;&#125; 白名单、if / where / foreach / choose、changed('col')</Text>
+      </Box>
+      <Box style={{ flex: 1, border: '1px solid #175EEC', borderRadius: 8, padding: 14, gap: 6, background: '#F4F8FE' }}>
+        <Text style={{ fontSize: 20, fontWeight: 'bold', color: '#175EEC' }}>06 · 类型化读行</Text>
+        <Text style={{ fontSize: 16, color: '#12377F', lineHeight: 1.45 }}>MetaClassShapeRowMapper 按属性 type 收口，clearChanged 后返回干净 MetaClass</Text>
+      </Box>
+    </Box>
+
+    <Box style={{ height: 96, background: '#E0ECFA', borderRadius: 8, padding: '16px 24px', flexDirection: 'column', justifyContent: 'center', gap: 8 }}>
+      <Text style={{ fontSize: 20, fontWeight: 'bold', color: '#12377F' }}>有界 LRU 缓存带 · MetaCache / MetaLruCache / MetaCaches</Text>
+      <Text style={{ fontSize: 16, color: '#5C769E', lineHeight: 1.45 }}>
+        表快照 / 实体模型 / JSON 定义 / 语句 AST / 执行计划 / 池客户端各有上限（默认 10,000）；磁盘文件按「修改时间 + 长度」自动重读，构造时不扫目录
+      </Text>
+    </Box>
+  </Box>
+
+  <Box style={{ position: 'absolute', left: 60, right: 60, top: 670, flexDirection: 'row', justifyContent: 'space-between' }}>
+    <Text style={{ fontSize: 14, color: '#5C769E' }}>参数化 SELECT 由 MetaCriteria 编译，列名按表结构校验并按方言加引号</Text>
+    <Text style={{ fontSize: 14, color: '#5C769E' }}>14 / 21</Text>
+  </Box>
+</Slide>

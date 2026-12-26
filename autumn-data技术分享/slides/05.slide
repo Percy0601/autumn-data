@@ -1,0 +1,49 @@
+<Slide style={{ width: 1280, height: 720, padding: 60, background: '#FFFFFF', fontFamily: 'Microsoft YaHei', eaFontFamily: 'Microsoft YaHei', flexDirection: 'column' }}>
+  <Box style={{ height: 24, flexDirection: 'row', justifyContent: 'space-between' }}>
+    <Text style={{ fontSize: 14, color: '#5C769E' }}>01 · 定位与选型</Text>
+    <Text style={{ fontSize: 14, color: '#5C769E' }}>autumn-data</Text>
+  </Box>
+  <Box style={{ height: 1, background: '#C9DCF5', marginTop: 8 }} />
+  <Text style={{ fontSize: 36, fontWeight: 'bold', color: '#12377F', marginTop: 24, lineHeight: 1.2 }}>
+    七模块分层：两条线共用一套底座
+  </Text>
+
+  <Box style={{ marginTop: 24, height: 418, flexDirection: 'column', justifyContent: 'space-between' }}>
+    <Box style={{ height: 92, background: '#E0ECFA', border: '1px solid #C9DCF5', borderRadius: 8, padding: '16px 24px', flexDirection: 'column', justifyContent: 'center', gap: 8 }}>
+      <Text style={{ fontSize: 20, fontWeight: 'bold', color: '#12377F' }}>使用方与集成层</Text>
+      <Text style={{ fontSize: 18, color: '#5C769E' }}>
+        autumn-data-jdbc-spring-boot-starter（自动配置 / Bean 注册 / 事务适配） · starter-using（HTTP 示例） · benchmark（JMH 对照，不发布）
+      </Text>
+    </Box>
+
+    <Box style={{ height: 130, flexDirection: 'row', gap: 16 }}>
+      <Box style={{ width: 540, border: '1px solid #175EEC', borderRadius: 8, padding: '16px 24px', flexDirection: 'column', justifyContent: 'center', gap: 8 }}>
+        <Text style={{ fontSize: 16, fontWeight: 'bold', color: '#175EEC' }}>静态线 · 编译期生成实现</Text>
+        <Text style={{ fontSize: 20, fontWeight: 'bold', color: '#12377F' }}>autumn-data-jdbc-compiler</Text>
+        <Text style={{ fontSize: 18, color: '#5C769E' }}>JSR-269 APT · SQL 内联为常量 · 生成 &lt;Repo&gt;Impl</Text>
+      </Box>
+      <Box style={{ flex: 1, border: '1px solid #8FBDF5', borderRadius: 8, padding: '16px 24px', flexDirection: 'column', justifyContent: 'center', gap: 8 }}>
+        <Text style={{ fontSize: 16, fontWeight: 'bold', color: '#175EEC' }}>动态线 · 运行期元数据解释</Text>
+        <Text style={{ fontSize: 20, fontWeight: 'bold', color: '#12377F' }}>autumn-data-meta-jdbc</Text>
+        <Text style={{ fontSize: 18, color: '#5C769E' }}>MetaClass · 有界 LRU · XML / 条件构造器 · 低代码基座</Text>
+      </Box>
+    </Box>
+
+    <Box style={{ height: 92, borderTop: '2px solid #175EEC', background: '#F4F8FE', borderRadius: 8, padding: '16px 24px', flexDirection: 'column', justifyContent: 'center', gap: 8 }}>
+      <Text style={{ fontSize: 20, fontWeight: 'bold', color: '#12377F' }}>autumn-data-common · 纯 JDK 底座</Text>
+      <Text style={{ fontSize: 18, color: '#5C769E' }}>Dialect 方言家族 · MyBatis 式 XML AST · SqlBuild 值对象 · MetaClass 元模型 · MetaDataSource 多池注册表</Text>
+    </Box>
+
+    <Box style={{ height: 56, flexDirection: 'row', alignItems: 'center', gap: 16 }}>
+      <Box style={{ width: 4, height: 32, background: '#175EEC' }} />
+      <Text style={{ fontSize: 18, color: '#12377F' }}>
+        核心 jdbc / compiler / meta-jdbc / common 均无 Spring 运行期依赖，Spring 只出现在 starter 适配层
+      </Text>
+    </Box>
+  </Box>
+
+  <Box style={{ position: 'absolute', left: 60, right: 60, top: 670, flexDirection: 'row', justifyContent: 'space-between' }}>
+    <Text style={{ fontSize: 14, color: '#5C769E' }}>模块依赖实测见 docs/dependency-layering.md</Text>
+    <Text style={{ fontSize: 14, color: '#5C769E' }}>05 / 21</Text>
+  </Box>
+</Slide>

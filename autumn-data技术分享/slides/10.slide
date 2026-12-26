@@ -1,0 +1,61 @@
+<Slide style={{ width: 1280, height: 720, padding: 60, background: '#FFFFFF', fontFamily: 'Microsoft YaHei', eaFontFamily: 'Microsoft YaHei', flexDirection: 'column' }}>
+  <Box style={{ height: 24, flexDirection: 'row', justifyContent: 'space-between' }}>
+    <Text style={{ fontSize: 14, color: '#5C769E' }}>02 · 静态仓储 · 实现原理</Text>
+    <Text style={{ fontSize: 14, color: '#5C769E' }}>autumn-data</Text>
+  </Box>
+  <Box style={{ height: 1, background: '#C9DCF5', marginTop: 8 }} />
+  <Text style={{ fontSize: 36, fontWeight: 'bold', color: '#12377F', marginTop: 24, lineHeight: 1.2 }}>
+    编译期生成链：把框架胶水一次编译掉
+  </Text>
+
+  <Box style={{ marginTop: 24, height: 440, flexDirection: 'column', justifyContent: 'space-between' }}>
+    <Box style={{ height: 224, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+      <Box style={{ width: 200, height: 212, border: '1px solid #C9DCF5', borderRadius: 8, padding: 14, gap: 8 }}>
+        <Text style={{ fontSize: 26, fontWeight: 'bold', color: '#175EEC' }}>01</Text>
+        <Text style={{ fontSize: 19, fontWeight: 'bold', color: '#12377F' }}>APT 入口</Text>
+        <Text style={{ fontSize: 15, color: '#5C769E', lineHeight: 1.45 }}>扫描 @AutumnRepository，校验接口继承 Repository&lt;T, ID&gt;</Text>
+      </Box>
+      <Text style={{ fontSize: 24, color: '#175EEC' }}>→</Text>
+      <Box style={{ width: 200, height: 212, border: '1px solid #C9DCF5', borderRadius: 8, padding: 14, gap: 8 }}>
+        <Text style={{ fontSize: 26, fontWeight: 'bold', color: '#175EEC' }}>02</Text>
+        <Text style={{ fontSize: 19, fontWeight: 'bold', color: '#12377F' }}>元数据提取</Text>
+        <Text style={{ fontSize: 15, color: '#5C769E', lineHeight: 1.45 }}>提取列、主键、关联与 VO 结构，生成方言引号视图</Text>
+      </Box>
+      <Text style={{ fontSize: 24, color: '#175EEC' }}>→</Text>
+      <Box style={{ width: 200, height: 212, border: '1px solid #C9DCF5', borderRadius: 8, padding: 14, gap: 8 }}>
+        <Text style={{ fontSize: 26, fontWeight: 'bold', color: '#175EEC' }}>03</Text>
+        <Text style={{ fontSize: 19, fontWeight: 'bold', color: '#12377F' }}>方法名解析</Text>
+        <Text style={{ fontSize: 15, color: '#5C769E', lineHeight: 1.45 }}>解析方法名与 @Query，校验列、参数与返回类型</Text>
+      </Box>
+      <Text style={{ fontSize: 24, color: '#175EEC' }}>→</Text>
+      <Box style={{ width: 200, height: 212, border: '1px solid #C9DCF5', borderRadius: 8, padding: 14, gap: 8 }}>
+        <Text style={{ fontSize: 26, fontWeight: 'bold', color: '#175EEC' }}>04</Text>
+        <Text style={{ fontSize: 19, fontWeight: 'bold', color: '#12377F' }}>SQL 生成</Text>
+        <Text style={{ fontSize: 15, color: '#5C769E', lineHeight: 1.45 }}>生成标准 CRUD / 分页 / 计数语句，按方言加引号</Text>
+      </Box>
+      <Text style={{ fontSize: 24, color: '#175EEC' }}>→</Text>
+      <Box style={{ width: 200, height: 212, border: '1px solid #175EEC', borderRadius: 8, padding: 14, gap: 8, background: '#F4F8FE' }}>
+        <Text style={{ fontSize: 26, fontWeight: 'bold', color: '#175EEC' }}>05</Text>
+        <Text style={{ fontSize: 19, fontWeight: 'bold', color: '#12377F' }}>源码落盘</Text>
+        <Text style={{ fontSize: 15, color: '#12377F', lineHeight: 1.45 }}>输出 &lt;Repo&gt;Impl：SQL 内联常量，行映射直调 rs.getXxx</Text>
+      </Box>
+    </Box>
+
+    <Box style={{ height: 118, background: '#E0ECFA', borderRadius: 8, padding: '18px 24px', flexDirection: 'column', justifyContent: 'center', gap: 8 }}>
+      <Text style={{ fontSize: 20, fontWeight: 'bold', color: '#12377F' }}>编译期产物 → 启动期装配</Text>
+      <Text style={{ fontSize: 18, color: '#5C769E', lineHeight: 1.5 }}>
+        META-INF/autumn-data/repositories 登记接口清单，APT 同时写 reflect-config.json；starter 的 RepositoryRegistrar 读清单把生成类注册为 Bean，构造注入 AutumnJdbc
+      </Text>
+    </Box>
+
+    <Box style={{ height: 56, flexDirection: 'row', alignItems: 'center', gap: 16 }}>
+      <Box style={{ width: 4, height: 32, background: '#175EEC' }} />
+      <Text style={{ fontSize: 18, color: '#12377F' }}>任何方法解析失败即在编译期报错，不生成半成品实现</Text>
+    </Box>
+  </Box>
+
+  <Box style={{ position: 'absolute', left: 60, right: 60, top: 670, flexDirection: 'row', justifyContent: 'space-between' }}>
+    <Text style={{ fontSize: 14, color: '#5C769E' }}>核心类：autumn-data-jdbc-compiler / AutoRepositoryProcessor.java</Text>
+    <Text style={{ fontSize: 14, color: '#5C769E' }}>10 / 21</Text>
+  </Box>
+</Slide>

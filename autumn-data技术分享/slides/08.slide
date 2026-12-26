@@ -1,0 +1,60 @@
+<Slide style={{ width: 1280, height: 720, padding: 60, background: '#FFFFFF', fontFamily: 'Microsoft YaHei', eaFontFamily: 'Microsoft YaHei', flexDirection: 'column' }}>
+  <Box style={{ height: 24, flexDirection: 'row', justifyContent: 'space-between' }}>
+    <Text style={{ fontSize: 14, color: '#5C769E' }}>02 · 静态仓储</Text>
+    <Text style={{ fontSize: 14, color: '#5C769E' }}>autumn-data</Text>
+  </Box>
+  <Box style={{ height: 1, background: '#C9DCF5', marginTop: 8 }} />
+  <Text style={{ fontSize: 36, fontWeight: 'bold', color: '#12377F', marginTop: 24, lineHeight: 1.2 }}>
+    接口不写实现，三步入门
+  </Text>
+
+  <Box style={{ marginTop: 24, height: 440, flexDirection: 'row', gap: 32 }}>
+    <Box style={{ width: 720 }}>
+      <CodeBlock
+        code={`@AutumnRepository
+public interface OrderRepository
+        extends CrudRepository<Order, Long> {
+
+    List<Order> findByStatus(int status);
+
+    Page<Order> findByStatusOrderByAmountDesc(
+            int status, Pageable pageable);
+
+    @Query("SELECT sku, price FROM demo_product WHERE status = ?")
+    List<ProductSummaryVo> summaries(int status);
+}`}
+        language='java'
+        width={720}
+        fontSize={13}
+        theme='github-dark'
+        macHeader={true}
+      />
+    </Box>
+
+    <Box style={{ flex: 1, flexDirection: 'column', justifyContent: 'space-between' }}>
+      <Box style={{ gap: 8 }}>
+        <Text style={{ fontSize: 16, fontWeight: 'bold', color: '#175EEC' }}>STEP 1 · 引依赖</Text>
+        <Text style={{ fontSize: 18, color: '#12377F', lineHeight: 1.5 }}>
+          import BOM 1.0.0-RELEASE，只引 starter；设置 maven.compiler.proc=full 以启用 JDK 25 的注解处理
+        </Text>
+      </Box>
+      <Box style={{ gap: 8, paddingTop: 16, borderTop: '1px solid #C9DCF5' }}>
+        <Text style={{ fontSize: 16, fontWeight: 'bold', color: '#175EEC' }}>STEP 2 · 写实体</Text>
+        <Text style={{ fontSize: 18, color: '#12377F', lineHeight: 1.5 }}>
+          沿用 JPA 注解（@Entity / @Table / @Column / @Id / @OneToMany），无需引入 Spring Data 类型
+        </Text>
+      </Box>
+      <Box style={{ gap: 8, paddingTop: 16, borderTop: '1px solid #C9DCF5' }}>
+        <Text style={{ fontSize: 16, fontWeight: 'bold', color: '#175EEC' }}>STEP 3 · 声明接口</Text>
+        <Text style={{ fontSize: 18, color: '#12377F', lineHeight: 1.5 }}>
+          方法名写错列、参数不匹配、返回类型不符，全部在编译期定位到方法声明处报错
+        </Text>
+      </Box>
+    </Box>
+  </Box>
+
+  <Box style={{ position: 'absolute', left: 60, right: 60, top: 670, flexDirection: 'row', justifyContent: 'space-between' }}>
+    <Text style={{ fontSize: 14, color: '#5C769E' }}>可跑示例：starter-using / AutumnDataController</Text>
+    <Text style={{ fontSize: 14, color: '#5C769E' }}>08 / 21</Text>
+  </Box>
+</Slide>

@@ -1,0 +1,75 @@
+<Slide style={{ width: 1280, height: 720, padding: 60, background: '#FFFFFF', fontFamily: 'Microsoft YaHei', eaFontFamily: 'Microsoft YaHei', flexDirection: 'column' }}>
+  <Box style={{ height: 24, flexDirection: 'row', justifyContent: 'space-between' }}>
+    <Text style={{ fontSize: 14, color: '#5C769E' }}>04 · 对标</Text>
+    <Text style={{ fontSize: 14, color: '#5C769E' }}>autumn-data</Text>
+  </Box>
+  <Box style={{ height: 1, background: '#C9DCF5', marginTop: 8 }} />
+  <Text style={{ fontSize: 36, fontWeight: 'bold', color: '#12377F', marginTop: 24, lineHeight: 1.2 }}>
+    三方对照：同口径看机制差异
+  </Text>
+
+  <Box style={{ marginTop: 24, height: 440 }}>
+    <Table
+      style={{ width: '100%', height: 440 }}
+      defaultTextStyle={{ fontSize: 16, color: '#12377F', textAlign: 'left' }}
+      defaultParagraphStyle={{ textAlign: 'left', lineHeight: 1.25 }}
+      defaultCellStyle={{
+        border: {
+          left: { width: 1, color: '#C9DCF5' },
+          right: { width: 1, color: '#C9DCF5' },
+          top: { width: 1, color: '#C9DCF5' },
+          bottom: { width: 1, color: '#C9DCF5' },
+        },
+      }}
+      cells={[
+        [
+          { text: '维度', textStyle: { bold: true, color: '#FFFFFF' }, cellStyle: { background: { color: '#12377F' } } },
+          { text: 'Spring Data JDBC', textStyle: { bold: true, color: '#FFFFFF' }, cellStyle: { background: { color: '#12377F' } } },
+          { text: 'MyBatis', textStyle: { bold: true, color: '#FFFFFF' }, cellStyle: { background: { color: '#12377F' } } },
+          { text: 'autumn-data', textStyle: { bold: true, color: '#FFFFFF' }, cellStyle: { background: { color: '#175EEC' } } },
+        ],
+        [
+          { text: '解析时机', textStyle: { bold: true }, cellStyle: { background: { color: '#E0ECFA' } } },
+          '启动期解析方法名',
+          '运行期解析 XML 与注解',
+          { text: '静态编译期 APT；动态首次访问', textStyle: { bold: true, color: '#175EEC' } },
+        ],
+        [
+          { text: 'SQL 形态', textStyle: { bold: true }, cellStyle: { background: { color: '#F4F8FE' } } },
+          '方法名派生 + @Query',
+          'Mapper XML 动态 SQL',
+          { text: '接口派生 + 同套 MyBatis 式 XML', cellStyle: { background: { color: '#F4F8FE' } } },
+        ],
+        [
+          { text: '代理与反射', textStyle: { bold: true }, cellStyle: { background: { color: '#E0ECFA' } } },
+          '仓储接口代理 + 反射映射',
+          'Mapper 代理 + MetaObject',
+          { text: '生成类直调 rs.getXxx，零代理', textStyle: { bold: true, color: '#175EEC' } },
+        ],
+        [
+          { text: '依赖重量', textStyle: { bold: true }, cellStyle: { background: { color: '#F4F8FE' } } },
+          'spring-data-* 全家桶',
+          'mybatis + spring 桥接',
+          { text: '核心零 Spring；starter 适配', cellStyle: { background: { color: '#F4F8FE' } } },
+        ],
+        [
+          { text: '动态表', textStyle: { bold: true }, cellStyle: { background: { color: '#E0ECFA' } } },
+          '表结构需编译期固定',
+          '改表要同步改 XML',
+          { text: '元数据驱动，建表后不重启读写', textStyle: { bold: true, color: '#175EEC' } },
+        ],
+        [
+          { text: 'Native Image', textStyle: { bold: true }, cellStyle: { background: { color: '#F4F8FE' } } },
+          '需反射与资源 hints',
+          '需 XML 与反射 hints',
+          { text: 'APT 写 reflect-config，实测可构建', cellStyle: { background: { color: '#F4F8FE' } } },
+        ],
+      ]}
+    />
+  </Box>
+
+  <Box style={{ position: 'absolute', left: 60, right: 60, top: 670, flexDirection: 'row', justifyContent: 'space-between' }}>
+    <Text style={{ fontSize: 14, color: '#5C769E' }}>依赖对照取自本地 Maven POM 实测：docs/dependency-layering.md</Text>
+    <Text style={{ fontSize: 14, color: '#5C769E' }}>17 / 21</Text>
+  </Box>
+</Slide>

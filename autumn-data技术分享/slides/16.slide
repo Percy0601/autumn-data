@@ -1,0 +1,5 @@
+<Slide style={{ width: 1280, height: 720, padding: 60, background: '#FFFFFF', fontFamily: 'Microsoft YaHei', eaFontFamily: 'Microsoft YaHei', flexDirection: 'column', justifyContent: 'center', alignItems: 'center' }}>
+  <Text style={{ fontSize: 140, fontWeight: 'bold', color: '#E0ECFA', lineHeight: 1 }}>04</Text>
+  <Text style={{ fontSize: 56, fontWeight: 'bold', color: '#12377F', marginTop: 8 }}>对标、优缺点与落地</Text>
+  <Text style={{ fontSize: 20, color: '#5C769E', marginTop: 20 }}>用数据说话，也把代价说清楚</Text>
+</Slide>
